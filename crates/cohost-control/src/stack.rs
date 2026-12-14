@@ -318,6 +318,7 @@ pub struct StackControllerOptions<E, S> {
 pub struct StackController<E, S> {
     exec: E,
     cwd: std::path::PathBuf,
+    data_dir: std::path::PathBuf,
     runtime: ComposeRuntime<E, S>,
     manifest: Vec<ServiceDef>,
     on_phase: Option<OnPhase>,
@@ -347,6 +348,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
     pub fn new(o: StackControllerOptions<E, S>) -> Self {
         let exec = o.runtime.compose.exec.clone();
         let cwd = o.runtime.compose.cwd.clone();
+        let data_dir = o.runtime.compose.data_dir.clone();
         let manifest = o
             .runtime
             .manifest
@@ -360,6 +362,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
         Self {
             exec,
             cwd,
+            data_dir,
             runtime: ComposeRuntime::new(o.runtime),
             manifest,
             on_phase: o.on_phase,
@@ -679,7 +682,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
         }
         self.phase(kind, "compose-build");
         let warn = self.warn.clone();
-        ensure_logs_dir(&self.cwd, &move |m| warn(m)); // CTRL-RUNTIME-016
+        ensure_logs_dir(&self.data_dir, &move |m| warn(m)); // CTRL-RUNTIME-016
 
         // One splitter per stream: a partial line of standard output is never joined to one of standard error.
         let state = Arc::new(Mutex::new(UpState::default()));

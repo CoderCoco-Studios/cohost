@@ -1457,7 +1457,7 @@ async fn stop_runs_the_stack_with_no_usable_store_behind_the_gate_and_the_lifecy
     // Another process holds the lock.
     let other = cohost_control::lock::LifecycleLock::new(cohost_control::lock::LockOptions {
         by: "another".into(),
-        dir: Some(on.lock_dir.clone()),
+        dir: on.lock_dir.clone(),
         pid: None,
         alive: None,
         now: None,
@@ -1563,7 +1563,7 @@ async fn a_lifecycle_lock_that_cannot_be_taken_runs_nothing_and_answers_the_gene
     deps.lock = std::sync::Arc::new(cohost_control::lock::LifecycleLock::new(
         cohost_control::lock::LockOptions {
             by: "dashboard".into(),
-            dir: Some(lock_dir.clone()),
+            dir: lock_dir.clone(),
             pid: None,
             alive: None,
             now: None,

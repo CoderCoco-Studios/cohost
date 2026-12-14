@@ -1,4 +1,4 @@
-//! The files around a start: `data/logs`, `data/control/deliveries.json` and the control-token refusal.
+//! The files around a start: `logs` and `control/deliveries.json` in the data folder, and the control-token refusal.
 //! Ported from `logs-dir.test.ts` and the file cases of `provision.test.ts`.
 use cohost_control::deliveries::{
     DeliveryRecord, control_token_refusal, deliveries_file, read_deliveries, write_deliveries,
@@ -10,13 +10,13 @@ use std::sync::Mutex;
 
 // @spec CTRL-RUNTIME-016
 #[test]
-fn data_logs_is_created_under_the_workspace_root() {
+fn logs_is_created_in_the_data_folder() {
     let root = tempfile::tempdir().unwrap();
     let warnings = Mutex::new(Vec::<String>::new());
     ensure_logs_dir(root.path(), &|m| {
         warnings.lock().unwrap().push(m.to_string())
     });
-    assert!(root.path().join("data/logs").is_dir());
+    assert!(root.path().join("logs").is_dir());
     ensure_logs_dir(root.path(), &|m| {
         warnings.lock().unwrap().push(m.to_string())
     });
@@ -30,9 +30,8 @@ fn data_logs_is_created_under_the_workspace_root() {
 #[test]
 fn a_data_logs_that_cannot_be_created_is_a_warning() {
     let root = tempfile::tempdir().unwrap();
-    std::fs::create_dir(root.path().join("data")).unwrap();
     std::fs::write(
-        root.path().join("data/logs"),
+        root.path().join("logs"),
         "a file where the directory belongs",
     )
     .unwrap();
@@ -43,7 +42,7 @@ fn a_data_logs_that_cannot_be_created_is_a_warning() {
     let w = warnings.lock().unwrap();
     assert_eq!(w.len(), 1);
     assert!(
-        w[0].contains("data/logs")
+        w[0].contains("/logs")
             && w[0].contains("EEXIST")
             && w[0].ends_with("Compose may create it as root"),
         "{}",
@@ -96,7 +95,7 @@ fn deliveries_are_recorded_with_mode_0600_and_no_credential() {
         0o600
     );
     assert_eq!(
-        std::fs::metadata(root.path().join("data/control"))
+        std::fs::metadata(root.path().join("control"))
             .unwrap()
             .permissions()
             .mode()
@@ -106,7 +105,7 @@ fn deliveries_are_recorded_with_mode_0600_and_no_credential() {
     let text = std::fs::read_to_string(&file).unwrap();
     assert!(text.ends_with("}\n"), "pretty JSON and a final newline");
     assert!(text.contains("\"startedAt\": \"t2\""), "{text}");
-    let leftovers: Vec<_> = std::fs::read_dir(root.path().join("data/control"))
+    let leftovers: Vec<_> = std::fs::read_dir(root.path().join("control"))
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();

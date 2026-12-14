@@ -293,8 +293,8 @@ pub struct HelpersSetup {
     pub configured: Option<(PathBuf, Arc<dyn HelperRunner>)>,
     /// The server's one settings store (DSRV-HLP-005).
     pub store: Arc<Mutex<Store>>,
-    /// The workspace root, the helper's working directory.
-    pub root: PathBuf,
+    /// The data directory, the helper's working directory (DASH-HOST-HELPER-004).
+    pub cwd: PathBuf,
     /// The Redis URL and the prefix the server's own bus was built with.
     pub redis_url: String,
     pub prefix: String,
@@ -313,7 +313,7 @@ pub struct HelpersSetup {
 pub struct Helpers {
     configured: Option<Configured>,
     store: Arc<Mutex<Store>>,
-    root: PathBuf,
+    cwd: PathBuf,
     redis_url: String,
     prefix: String,
     feed: Feed,
@@ -381,7 +381,7 @@ impl Helpers {
                 .configured
                 .map(|(program, runner)| Configured { program, runner }),
             store: o.store,
-            root: o.root,
+            cwd: o.cwd,
             redis_url: o.redis_url,
             prefix: o.prefix,
             feed: o.feed,
@@ -409,7 +409,7 @@ impl Helpers {
         Helpers::new(HelpersSetup {
             configured: None,
             store,
-            root: PathBuf::new(),
+            cwd: PathBuf::new(),
             redis_url: String::new(),
             prefix: String::new(),
             feed,
@@ -627,7 +627,7 @@ impl Helpers {
         let command = HelperCommand {
             program: program.clone(),
             args,
-            cwd: self.root.clone(),
+            cwd: self.cwd.clone(),
             stdin: key,
         };
         let started = tokio::task::spawn_blocking(move || runner.start(command))

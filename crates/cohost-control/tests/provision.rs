@@ -181,7 +181,7 @@ fn world() -> W {
 
 fn provisioner(w: &W, env: &[(&str, &str)]) -> ComposeProvisioner<FakeDocker, FakeSource> {
     ComposeProvisioner::new(ProvisionerOptions {
-        root: w.root.path().to_path_buf(),
+        data_dir: w.root.path().join("data"),
         docker: w.docker.clone(),
         env: env
             .iter()
@@ -318,7 +318,7 @@ async fn after_delivers_to_every_container_the_command_started_never_to_an_untou
             "a credential is never an argument"
         );
     }
-    let records = read_deliveries(w.root.path());
+    let records = read_deliveries(&w.root.path().join("data"));
     assert_eq!(
         records["cortex"],
         DeliveryRecord {
@@ -336,7 +336,7 @@ async fn after_delivers_to_every_container_the_command_started_never_to_an_untou
         }
     );
     assert!(!records.contains_key("voice"));
-    let text = std::fs::read_to_string(deliveries_file(w.root.path())).unwrap();
+    let text = std::fs::read_to_string(deliveries_file(&w.root.path().join("data"))).unwrap();
     assert!(!text.contains("secret"));
 }
 
@@ -406,7 +406,7 @@ async fn redeliver_goes_to_a_waiting_unit_and_one_whose_start_differs_from_its_r
         boxed("f3", "mouth", "t1"),
     ]);
     let p = provisioner(&w, &[]);
-    assert!(read_deliveries(w.root.path()).is_empty());
+    assert!(read_deliveries(&w.root.path().join("data")).is_empty());
     // voice was delivered at t4 and restarted by Docker since; salience is ready with no record; cortex waits.
     let seeded = BTreeMap::from([(
         "voice".to_string(),
@@ -416,7 +416,7 @@ async fn redeliver_goes_to_a_waiting_unit_and_one_whose_start_differs_from_its_r
             started_at: "t4".into(),
         },
     )]);
-    cohost_control::deliveries::write_deliveries(w.root.path(), &seeded).unwrap();
+    cohost_control::deliveries::write_deliveries(&w.root.path().join("data"), &seeded).unwrap();
     let waiting: BTreeSet<String> = ["cortex".to_string()].into();
     let ready: BTreeSet<String> = ["salience".to_string(), "voice".to_string()].into();
     let r = p.redeliver(&waiting, &ready).await;
@@ -424,7 +424,7 @@ async fn redeliver_goes_to_a_waiting_unit_and_one_whose_start_differs_from_its_r
     let mut delivered = r.delivered.clone();
     delivered.sort();
     assert_eq!(delivered, ["cortex", "tts-pocket", "voice"]);
-    let records = read_deliveries(w.root.path());
+    let records = read_deliveries(&w.root.path().join("data"));
     assert_eq!(
         records["voice"].started_at, "t5",
         "the stale record moves to the container's start"
@@ -477,7 +477,10 @@ async fn after_delivers_to_a_container_docker_restarted_since_its_recorded_deliv
         2,
         "record current and not started: nothing delivered"
     );
-    assert_eq!(read_deliveries(w.root.path())["cortex"].started_at, "t3");
+    assert_eq!(
+        read_deliveries(&w.root.path().join("data"))["cortex"].started_at,
+        "t3"
+    );
 }
 
 // @spec STORE-DLV-003

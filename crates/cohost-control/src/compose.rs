@@ -434,8 +434,12 @@ type OnPath = Box<dyn Fn(&str, &BTreeMap<String, String>) -> bool + Send + Sync>
 
 pub struct ComposeBuilderOptions<E, S> {
     pub exec: E,
-    /// The workspace root: Compose's working directory, where `.env` is looked for.
+    /// Compose's working directory, where `.env` is looked for.
     pub cwd: PathBuf,
+    /// The data folder, given to Compose as `COHOST_DATA_DIR` (CTRL-STACK-063).
+    pub data_dir: PathBuf,
+    /// The app's version, given to Compose as `COHOST_VERSION` (CTRL-STACK-063).
+    pub version: String,
     /// The process environment the command's environment is made from.
     pub env: BTreeMap<String, String>,
     pub on_path: Option<OnPath>,
@@ -448,11 +452,16 @@ pub struct ComposeBuilderOptions<E, S> {
 const ISOLATION_VAR: &str = "COHOST_ISOLATION";
 const KOKORO_VAR: &str = "KOKORO_IMAGE";
 const SPEACHES_VAR: &str = "SPEACHES_IMAGE";
+const DATA_DIR_VAR: &str = "COHOST_DATA_DIR";
+const VERSION_VAR: &str = "COHOST_VERSION";
+
+/// The variables that name a path, listed in `WSLENV` with `/p` so interop translates them for a Windows program (CTRL-RUNTIME-012).
+const PATH_VARS: [&str; 2] = [DATA_DIR_VAR, "COHOST_SOURCE_DIR"];
 
 /// The environment of a Compose process: `base` without any `COMPOSE_*` variable, with `vars` set over it; for a Windows executable
 /// seen from WSL2 (`*.exe`) `WSLENV` lists every name of `vars` once, keeps its other entries and names no `COMPOSE_*` variable,
 /// since interop forwards nothing else; for any executable no `COMPOSE_*` entry stays in `WSLENV`.
-// @spec CTRL-STACK-036, CTRL-RUNTIME-012, CTRL-STACK-017
+// @spec CTRL-STACK-036, CTRL-RUNTIME-012, CTRL-STACK-017, CTRL-STACK-063
 pub fn compose_env(
     bin: &str,
     base: &BTreeMap<String, String>,
@@ -483,12 +492,29 @@ pub fn compose_env(
         }
         return out;
     }
+    // An inherited entry of a path variable is dropped, so the variable is listed once and always with its `/p` translation.
+    let have: Vec<&str> = have
+        .into_iter()
+        .filter(|e| !PATH_VARS.contains(&e.split('/').next().unwrap_or("")))
+        .collect();
     let known: Vec<&str> = have
         .iter()
         .map(|e| e.split('/').next().unwrap_or(""))
         .collect();
     let mut names: Vec<&str> = have.clone();
-    names.extend(vars.iter().map(|(k, _)| *k).filter(|k| !known.contains(k)));
+    let flagged: Vec<String> = vars
+        .iter()
+        .map(|(k, _)| *k)
+        .filter(|k| !known.contains(k))
+        .map(|k| {
+            if PATH_VARS.contains(&k) {
+                format!("{k}/p")
+            } else {
+                k.to_string()
+            }
+        })
+        .collect();
+    names.extend(flagged.iter().map(String::as_str));
     if names.is_empty() {
         out.remove("WSLENV");
     } else {
@@ -513,6 +539,8 @@ pub struct StartOpts<'a> {
 pub struct ComposeBuilder<E, S> {
     exec: E,
     cwd: PathBuf,
+    data_dir: PathBuf,
+    version: String,
     env: BTreeMap<String, String>,
     on_path: OnPath,
     observe: S,
@@ -524,6 +552,9 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         Self {
             exec: o.exec,
             cwd: o.cwd,
+            // COHOST_DATA_DIR is an absolute path (CTRL-STACK-063): a relative one is taken from the working directory.
+            data_dir: std::path::absolute(&o.data_dir).unwrap_or(o.data_dir),
+            version: o.version,
             env: o.env,
             on_path: o.on_path.unwrap_or_else(|| Box::new(on_path_default)),
             observe: o.observe,
@@ -626,6 +657,8 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
                 (ISOLATION_VAR, preset),
                 (KOKORO_VAR, stack.images.kokoro.clone()),
                 (SPEACHES_VAR, stack.images.speaches.clone()),
+                (DATA_DIR_VAR, self.data_dir.display().to_string()),
+                (VERSION_VAR, self.version.clone()),
             ],
         );
         for p in profiles {

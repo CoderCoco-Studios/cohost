@@ -919,7 +919,7 @@ conformance("PUT /personality over a Redis", { needsRedis: true }, (server) => {
       assert.deepEqual(await published(), [["control", '{"cmd":"reload_personality"}']]);
       assert.equal((await request(s.port, "/personality")).text, "# Coco v3 \u00e9\n");
       const shown = warning.replaceAll(s.root, "<root>");
-      fixed("personality projection failure", [r.status, shown], [204, "the personality is saved, but its projections could not be rewritten: cannot write the projections: <root>/data is a symbolic link; units that start now read the previous text"]);
+      fixed("personality projection failure", [r.status, shown], [204, "the personality is saved, but its projections could not be rewritten: cannot write the projections: <root>/data/projections is a symbolic link; units that start now read the previous text"]);
     } finally { undo(); }
   });
 });

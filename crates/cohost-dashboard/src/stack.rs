@@ -274,26 +274,25 @@ pub fn store_derivation(store: Arc<Mutex<Store>>) -> Derive {
 }
 
 /// What the stack service runs after a reflect that ended `ok`: the start's own outbox function (`start::apply_outbox`) on the store the
-/// server holds open, with the personality projections rewritten under `root`, and after an applied block the `reload_personality`
+/// server holds open, with the personality projections rewritten under its data directory, and after an applied block the `reload_personality`
 /// control event, as `PUT /personality` sends it. A failed publish is a warning. A store that cannot be read or written is a warning
 /// too, and reads as an outbox kept: the block was not applied and the dashboard's next start tries it again.
 // @spec DSRV-STK-040, DASH-HOST-STACK-028, STORE-OUT-002
 pub fn outbox_after_reflect(
     store: Arc<Mutex<Store>>,
-    root: PathBuf,
     bus: BusCell,
     log: tracing::Dispatch,
 ) -> AfterReflect {
     use cohost_store::outbox::OutboxResult;
     use tracing::instrument::WithSubscriber;
     Arc::new(move || {
-        let (store, root, bus, log) = (store.clone(), root.clone(), bus.clone(), log.clone());
+        let (store, bus, log) = (store.clone(), bus.clone(), log.clone());
         Box::pin(async move {
             let l = log.clone();
             let applied = tokio::task::spawn_blocking(move || {
                 tracing::dispatcher::with_default(&l, || {
                     let mut store = store.lock().unwrap_or_else(|e| e.into_inner());
-                    crate::start::apply_outbox(&mut store, &root)
+                    crate::start::apply_outbox(&mut store)
                 })
             })
             .await;
@@ -477,6 +476,8 @@ where
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
             cwd: ctx.root.clone(),
+            data_dir: ctx.data_dir.clone(),
+            version: env!("CARGO_PKG_VERSION").into(),
             env: ctx.env.clone(),
             on_path: None,
             observe: StoreStackReader::over(ctx.read.clone()),
@@ -507,6 +508,8 @@ where
         builder: ComposeBuilder::new(ComposeBuilderOptions {
             exec: exec.clone(),
             cwd: ctx.root.clone(),
+            data_dir: ctx.data_dir.clone(),
+            version: env!("CARGO_PKG_VERSION").into(),
             env: ctx.env.clone(),
             on_path: None,
             observe: StoreStackReader::over(ctx.read.clone()),
@@ -515,10 +518,10 @@ where
         root: ctx.root.clone(),
     };
     let provision = Arc::new(ComposeProvisioner::new(ProvisionerOptions {
-        root: ctx.root.clone(),
+        data_dir: ctx.data_dir.clone(),
         docker,
         env: ctx.env.clone(),
-        source: StoreSource::new(ctx.root.clone(), make),
+        source: StoreSource::new(ctx.data_dir.clone(), make),
         manifest: None,
     }));
     let redelivery = provision.clone();
@@ -552,6 +555,8 @@ where
     let checker = Arc::new(ComposeBuilder::new(ComposeBuilderOptions {
         exec: exec.clone(),
         cwd: ctx.root.clone(),
+        data_dir: ctx.data_dir.clone(),
+        version: env!("CARGO_PKG_VERSION").into(),
         env: ctx.env.clone(),
         on_path: None,
         observe: StoreStackReader::over(ctx.read.clone()),

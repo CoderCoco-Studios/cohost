@@ -45,7 +45,7 @@ export function reflectSummary(o: ReflectOutcome): string {
 /**
  * The personality as the `reflect` one-shot reads and saves it: read from the unit's projection, and saved to the personality
  * outbox under the data directory the process runs with, with the hash of the text that was read. In the Compose one-shot that
- * directory is the `./data/memory` mount, so the file is `data/memory/personality-outbox.json` on the host, where the app
+ * directory's `memory` is the mount of the data folder's `memory`, so the file is `memory/personality-outbox.json` in the data folder on the host, where the app
  * applies it. A text the outbox refuses throws, before the cursor moves (MEM-REFLECT-016).
  */
 export function personalityThroughOutbox(load: () => string = loadProjectedPersonality): Pick<ReflectDeps, "loadPersonality" | "savePersonality"> {

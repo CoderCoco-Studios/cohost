@@ -10,12 +10,13 @@ import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { OLLAMA_MODEL_SECTIONS } from "../src/index.js";
 import { repo } from "./helpers/config-sandbox.js";
+import { composeText } from "./helpers/compose-data.js";
 
 // Structural checks of the compose `models` one-shot, and a run of its command (the config package's pull-models entry)
 // against a fake Ollama. Docker is not run: the file is parsed as YAML with merge keys resolved.
 
 const composePath = fileURLToPath(new URL("../../../docker-compose.yml", import.meta.url));
-const source = readFileSync(composePath, "utf8");
+const source = composeText(readFileSync(composePath, "utf8"));
 interface Svc {
   build?: { context?: string; args?: { SERVICE?: string } };
   image?: string;
@@ -39,7 +40,7 @@ test("models builds the shared Dockerfile with SERVICE memory, mounts the models
   assert.deepEqual(models.command, ["node", "packages/config/dist/pull-models.js", "--config-dir", "/app/config"]);
   assert.equal(models.entrypoint, undefined);
   assert.deepEqual(models.volumes, [
-    { type: "bind", source: "./data/projections/models", target: "/app/config", read_only: true, bind: { create_host_path: false } },
+    { type: "bind", source: "$DATA/projections/models", target: "/app/config", read_only: true, bind: { create_host_path: false } },
   ]);
   assert.deepEqual(models.depends_on, { ollama: { condition: "service_started" } });
   assert.equal(models.profiles, undefined, "no profile: a plain `docker compose up -d` pulls the models");

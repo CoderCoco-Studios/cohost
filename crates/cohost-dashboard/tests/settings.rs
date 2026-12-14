@@ -831,7 +831,7 @@ async fn a_write_whose_blocker_leaves_during_the_retries_commits_and_a_conflict_
 
 // ----------------------------------------------------------------------------------------------------------- the root
 
-// @spec DSRV-RTE-030, DSRV-RTE-039
+// @spec DSRV-RTE-039
 #[test]
 fn the_root_is_the_explicit_one_else_the_nearest_workspace_root_and_never_a_guess_in_the_test_environment()
  {

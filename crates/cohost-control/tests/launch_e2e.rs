@@ -183,6 +183,8 @@ async fn launch_brings_a_health_checked_container_to_running_and_healthy_and_sto
             compose: ComposeBuilderOptions {
                 exec: ProcessExec::default(),
                 cwd: dir.clone(),
+                data_dir: dir.clone().join("data"),
+                version: "0.0.0-test".into(),
                 env: env.clone(),
                 on_path: None,
                 observe: NoGpu,

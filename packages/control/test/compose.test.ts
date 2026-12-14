@@ -3,9 +3,10 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { fileURLToPath } from "node:url";
-import { resolve, sep } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { parse } from "yaml";
 import { ISOLATION_OVERRIDES, SECRET_PATHS } from "@cohost/config";
+import { composeText } from "../../config/test/helpers/compose-data.js";
 
 // Structural checks of the Compose files against the control plane: the healthcheck wiring, the isolation
 // pass-through, and image pinning. Docker is not run.
@@ -18,7 +19,7 @@ interface Svc {
   build?: { args: Record<string, string> };
   volumes?: unknown[];
 }
-const load = (f: string) => parse(readFileSync(root(f), "utf8"), { merge: true }) as { services: Record<string, Svc>; "x-ts-service"?: Svc };
+const load = (f: string) => parse(composeText(readFileSync(root(f), "utf8")), { merge: true }) as { services: Record<string, Svc>; "x-ts-service"?: Svc };
 const base = load("docker-compose.yml");
 const gpu = load("docker-compose.gpu.yml");
 // `models` builds the memory image too but is a one-shot on its own settings (DEPLOY-COMPOSE-008), not an x-ts-service unit.
@@ -47,7 +48,7 @@ const IN_NETWORK = ["DATABASE_URL", "OLLAMA_URL", "REDIS_URL", "STT_URL", "TTS_U
 test("the shared environment is the in-network addresses plus the one pass-through COHOST_ISOLATION: ${COHOST_ISOLATION:-}", () => {
   const env = base["x-ts-service"]!.environment!;
   assert.equal(env.COHOST_ISOLATION, "${COHOST_ISOLATION:-}");
-  assert.equal(env.COHOST_DATA_DIR, undefined, "the data directory is the image's /app/data, never set (DEPLOY-COMPOSE-003)");
+  assert.equal(env.COHOST_DATA_DIR, undefined, "the container's data folder is the image's /var/lib/cohost, never set (DEPLOY-COMPOSE-003)");
   assert.equal(env.CONTROL_TOKEN, undefined, "no control token entry");
   assert.deepEqual(Object.keys(env).toSorted(), ["COHOST_ISOLATION", ...IN_NETWORK].toSorted());
   for (const name of Object.keys(ISOLATION_OVERRIDES)) assert.equal(env[name], undefined, `${name} has no entry`);
@@ -58,8 +59,8 @@ test("the shared environment is the in-network addresses plus the one pass-throu
 });
 
 // @spec DEPLOY-COMPOSE-017
-test("no operator setting is interpolated into the Compose files: the only ${VAR} are COHOST_ISOLATION and the image overrides", () => {
-  const allowed = new Set(["COHOST_ISOLATION", "KOKORO_IMAGE", "SPEACHES_IMAGE"]);
+test("no operator setting is interpolated into the Compose files: the only ${VAR} are COHOST_ISOLATION, the image overrides, the data folder and the version", () => {
+  const allowed = new Set(["COHOST_ISOLATION", "KOKORO_IMAGE", "SPEACHES_IMAGE", "COHOST_DATA_DIR", "COHOST_VERSION"]);
   for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
     const code = readFileSync(root(file), "utf8").split("\n").filter((l) => !l.trimStart().startsWith("#")).join("\n");
     for (const m of code.matchAll(/\$\{([A-Z0-9_]+)/g)) assert.ok(allowed.has(m[1]!), `${file} interpolates ${m[1]}`);
@@ -115,17 +116,17 @@ const mountsOf = (s: Svc): { source: string; target: string; raw: string | LongM
     typeof raw === "string" ? { raw, source: raw.split(":")[0]!, target: raw.split(":")[1] ?? "" } : { raw, source: raw.source ?? "", target: raw.target ?? "" });
 /** The unit whose projection a service mounts: the one-shots built as `memory` mount `memory`'s, `models` the `models` one (DEPLOY-COMPOSE-025). */
 const unitOf = (name: string): string => (["consolidate", "reembed", "reflect"].includes(name) ? "memory" : name);
-const projectionMount = (unit: string): LongMount => ({ type: "bind", source: `./data/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
-const isProjection = (source: string): boolean => /^(\.\/)?data\/projections(\/|$)/.test(source);
+const projectionMount = (unit: string): LongMount => ({ type: "bind", source: `$DATA/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
+const isProjection = (source: string): boolean => /^\$DATA\/projections(\/|$)/.test(source);
 
 // @spec DEPLOY-COMPOSE-025
-test("every application service mounts exactly its own unit's ./data/projections/<composeName> read-only at /app/config in the long syntax with create_host_path false, and no Compose entry carries an operator credential", () => {
+test("every application service mounts exactly its own unit's $DATA/projections/<composeName> read-only at /app/config in the long syntax with create_host_path false, and no Compose entry carries an operator credential", () => {
   for (const [name, s] of [...appServices, ["models", base.services.models!] as const]) {
     const atConfig = mountsOf(s).filter((m) => m.target === "/app/config" || m.target.startsWith("/app/config/"));
     assert.deepEqual(atConfig.map((m) => m.raw), [projectionMount(unitOf(name))], `${name} mounts its own projection, and nothing else, at /app/config`);
-    assert.deepEqual(mountsOf(s).filter((m) => isProjection(m.source)).map((m) => m.source), [`./data/projections/${unitOf(name)}`], `${name} mounts no other projection`);
+    assert.deepEqual(mountsOf(s).filter((m) => isProjection(m.source)).map((m) => m.source), [`$DATA/projections/${unitOf(name)}`], `${name} mounts no other projection`);
   }
-  for (const name of ["consolidate", "reembed", "reflect"]) assert.equal(mountsOf(base.services[name]!).find((m) => isProjection(m.source))?.source, "./data/projections/memory", name);
+  for (const name of ["consolidate", "reembed", "reflect"]) assert.equal(mountsOf(base.services[name]!).find((m) => isProjection(m.source))?.source, "$DATA/projections/memory", name);
   assert.deepEqual(mountsOf(base.services.models!).map((m) => m.raw), [projectionMount("models")]);
 
   // The environment names an operator credential (a SECRET_PATHS key) never get: each key's leaf, as an environment name.
@@ -151,8 +152,10 @@ test("every application service mounts exactly its own unit's ./data/projections
 // ---- projections, the settings store and the credentials tmpfs (DEPLOY-SECRET-013; DEPLOY-COMPOSE-033, -034)
 
 // @spec DEPLOY-SECRET-013
-test("no service mounts another unit's projection, ./data/store, ./secrets, the master key's directory or any host path at /run/cohost, nor passes a secret path in environment or a build argument", () => {
-  const store = resolve(root("data/store"));
+test("no service mounts another unit's projection, $DATA/store, ./secrets, the master key's directory or any host path at /run/cohost, nor passes a secret path in environment or a build argument", () => {
+  // The data folder stands for any directory the app names; its store/ is the settings store.
+  const data = resolve("/the-data-folder");
+  const store = join(data, "store");
   const keyDir = resolve(homedir(), ".config/cohost");
   for (const file of [base, gpu]) {
     for (const [name, s] of Object.entries(file.services)) {
@@ -160,13 +163,13 @@ test("no service mounts another unit's projection, ./data/store, ./secrets, the 
         assert.ok(m.target !== "/run/cohost" && !m.target.startsWith("/run/cohost/"), `${name} mounts ${m.source} at /run/cohost`);
         if (isProjection(m.source)) {
           assert.ok(name === "models" || appServices.some(([n]) => n === name), `${name} is not an application service but mounts a projection`);
-          assert.equal(m.source, `./data/projections/${unitOf(name)}`, `${name} mounts another unit's projection`);
+          assert.equal(m.source, `$DATA/projections/${unitOf(name)}`, `${name} mounts another unit's projection`);
         }
-        if (!m.source.startsWith(".") && !m.source.startsWith("/") && !m.source.startsWith("~")) continue; // a named volume holds no host path
+        if (!/^[./~$]/.test(m.source)) continue; // a named volume holds no host path
         assert.ok(!m.source.startsWith("~"), `${name} mounts ${m.source} from the home directory`);
-        const host = resolve(root(""), m.source);
+        const host = m.source.startsWith("$DATA") ? data + m.source.slice("$DATA".length) : resolve(root(""), m.source);
         const within = (dir: string): boolean => host === dir || host.startsWith(dir + sep) || dir.startsWith(host + sep);
-        assert.ok(!within(store), `${name} mounts ${m.source}, which is or holds ./data/store`);
+        assert.ok(!within(store), `${name} mounts ${m.source}, which is or holds $DATA/store`);
         assert.ok(!within(keyDir), `${name} mounts ${m.source}, which is or holds the master key's directory`);
         assert.doesNotMatch(m.source, /^(\.\/)?secrets(\/|$)/, `${name} mounts ${m.source}`);
         assert.notEqual(host, resolve(root("")), `${name} mounts the workspace root`);

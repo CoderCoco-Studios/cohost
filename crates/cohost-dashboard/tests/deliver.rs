@@ -682,7 +682,7 @@ fn service(lock: Option<Arc<LifecycleLock>>) -> Arc<StackService> {
 fn lock_in(dir: &Path, by: &str) -> Arc<LifecycleLock> {
     Arc::new(LifecycleLock::new(LockOptions {
         by: by.into(),
-        dir: Some(dir.to_path_buf()),
+        dir: dir.to_path_buf(),
         pid: Some(4242),
         alive: Some(Box::new(|_| true)),
         now: Some(Box::new(|| 1_700_000_000_000)),
@@ -897,7 +897,7 @@ async fn no_log_line_holds_a_credential_value_though_the_delivery_wrote_one_and_
         let docker = FakeDocker::default();
         *docker.fail_with.lock().unwrap() = Some(failure);
         let prov = ComposeProvisioner::new(ProvisionerOptions {
-            root: root.path().to_path_buf(),
+            data_dir: root.path().join("data"),
             docker: docker.clone(),
             env: BTreeMap::new(),
             source: FakeSource,
@@ -1413,7 +1413,7 @@ fn assert_secret_nowhere(up: &Up) {
     assert!(!text.contains(SECRET), "a log line holds the value: {text}");
     let files = everything_under(up._log.path());
     assert!(!files.contains(SECRET), "a log file holds the value");
-    let deliveries = up._world.data.join("data/control/deliveries.json");
+    let deliveries = up._world.data.join("control/deliveries.json");
     if let Ok(recorded) = std::fs::read_to_string(&deliveries) {
         assert!(!recorded.contains(SECRET), "the deliveries file holds it");
     }
@@ -1439,7 +1439,7 @@ async fn the_real_stack_delivers_through_the_provisioner_over_the_scripted_execu
         1
     );
     assert_secret_nowhere(&up);
-    let deliveries = up._world.data.join("data/control/deliveries.json");
+    let deliveries = up._world.data.join("control/deliveries.json");
     assert!(
         std::fs::read_to_string(deliveries)
             .unwrap()

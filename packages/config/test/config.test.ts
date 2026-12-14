@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { loadConfig, configDir, findWorkspaceRoot, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, parseConfig, parseExpressionMap, safeParseConfig, safeParseExpressionMap, configSection, CONFIG_SECTIONS, sectionJsonSchema } from "../src/index.js";
+import { loadConfig, configDir, loadExpressions, loadPersonality, parseYaml, env, envOr, urls, EMOTIONS, dataDir, setConfigLogger, earsSources, parseConfigText, parseConfig, parseExpressionMap, safeParseConfig, safeParseExpressionMap, configSection, CONFIG_SECTIONS, sectionJsonSchema } from "../src/index.js";
 
 /** Every test starts from the environment the file started with; sandbox() and loaders mutate CONFIG_DIR and other variables. */
 const initialEnv = { ...process.env };
@@ -138,7 +138,7 @@ function withArgs<T>(args: readonly string[], fn: () => T): T {
 }
 
 // @spec CFG-DIR-001, CFG-DIR-002
-test("configDir is the --config-dir argument, a relative one taken from cwd, else <workspace root>/config, else <cwd>/config", () => {
+test("configDir is the --config-dir argument, a relative one taken from cwd, else <cwd>/config, never a workspace root's", () => {
   const root = mkdtempSync(join(tmpdir(), "cohost-ws-"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - services/*\n");
   const svc = join(root, "services", "salience");
@@ -147,9 +147,8 @@ test("configDir is the --config-dir argument, a relative one taken from cwd, els
   delete process.env.CONFIG_DIR;
   try {
     process.chdir(svc);
-    assert.equal(findWorkspaceRoot(), realpathSync(root));
-    withArgs([], () => assert.equal(configDir(), join(realpathSync(root), "config")));
-    withArgs(["--config-dir", "/explicit"], () => assert.equal(configDir(), "/explicit", "the argument wins over the workspace root"));
+    withArgs([], () => assert.equal(configDir(), join(realpathSync(svc), "config"), "the working directory's, not the workspace root's"));
+    withArgs(["--config-dir", "/explicit"], () => assert.equal(configDir(), "/explicit", "the argument wins over the default"));
     withArgs(["--config-dir=/explicit/b"], () => assert.equal(configDir(), "/explicit/b", "the = form"));
     withArgs(["--config-dir", "../x/./y"], () => assert.equal(configDir(), join(realpathSync(root), "services", "x", "y"), "a relative path is taken from the working directory"));
     // no workspace file anywhere above: fall back to cwd/config
@@ -499,35 +498,45 @@ test("the shipped example configures the capture hook on its own small ollama mo
 });
 
 // @spec CFG-DIR-006, CFG-DIR-007
-test("dataDir is <workspace root>/data, else <cwd>/data; COHOST_DATA_DIR counts, and is required, only under COHOST_TEST_ENV", () => {
+test("dataDir is the per-user data folder whatever the working directory; COHOST_DATA_DIR counts, and is required, only under COHOST_TEST_ENV", () => {
   const root = mkdtempSync(join(tmpdir(), "cohost-data-ws-"));
   writeFileSync(join(root, "pnpm-workspace.yaml"), "packages:\n  - services/*\n");
   const svc = join(root, "services", "ears");
   mkdirSync(svc, { recursive: true });
-  const prevCwd = process.cwd();
+  const home = mkdtempSync(join(tmpdir(), "cohost-home-"));
+  const prev = { cwd: process.cwd(), HOME: process.env.HOME, XDG_DATA_HOME: process.env.XDG_DATA_HOME };
   delete process.env.COHOST_DATA_DIR;
   delete process.env.COHOST_TEST_ENV;
+  delete process.env.XDG_DATA_HOME;
+  process.env.HOME = home;
+  const perUser = join(home, ".local", "share", "cohost");
   try {
     process.chdir(svc);
-    assert.equal(dataDir(), join(realpathSync(root), "data"));
+    assert.equal(dataDir(), perUser, "no workspace root is looked for");
+    process.env.XDG_DATA_HOME = "/xdg/share";
+    assert.equal(dataDir(), "/xdg/share/cohost", "an absolute XDG_DATA_HOME wins");
+    process.env.XDG_DATA_HOME = "relative/share";
+    assert.equal(dataDir(), perUser, "a relative XDG_DATA_HOME is ignored");
+    delete process.env.XDG_DATA_HOME;
     process.env.COHOST_DATA_DIR = "/explicit/data";
-    assert.equal(dataDir(), join(realpathSync(root), "data"), "outside the test environment COHOST_DATA_DIR has no effect");
+    assert.equal(dataDir(), perUser, "outside the test environment COHOST_DATA_DIR has no effect");
     process.env.COHOST_TEST_ENV = "";
-    assert.equal(dataDir(), join(realpathSync(root), "data"), "an empty COHOST_TEST_ENV is no test environment");
+    assert.equal(dataDir(), perUser, "an empty COHOST_TEST_ENV is no test environment");
     process.env.COHOST_TEST_ENV = "1";
     assert.equal(dataDir(), "/explicit/data");
     process.env.COHOST_DATA_DIR = "relative/data";
     assert.equal(dataDir(), join(realpathSync(svc), "relative", "data"), "resolved to an absolute path");
     for (const empty of ["", undefined]) {
       if (empty === undefined) delete process.env.COHOST_DATA_DIR; else process.env.COHOST_DATA_DIR = empty;
-      assert.throws(() => dataDir(), (e: Error) => /COHOST_DATA_DIR/.test(e.message) && e.message.includes(join(realpathSync(root), "data")), "the test environment has no default data directory");
+      assert.throws(() => dataDir(), (e: Error) => /COHOST_DATA_DIR/.test(e.message) && e.message.includes(perUser), "the test environment has no default data directory");
+    }
+  } finally {
+    process.chdir(prev.cwd);
+    for (const k of ["HOME", "XDG_DATA_HOME"] as const) {
+      if (prev[k] === undefined) delete process.env[k]; else process.env[k] = prev[k];
     }
     delete process.env.COHOST_TEST_ENV;
-    const lone = mkdtempSync(join(tmpdir(), "cohost-data-lone-"));
-    process.chdir(lone);
-    assert.equal(dataDir(), join(realpathSync(lone), "data"));
-  } finally {
-    process.chdir(prevCwd);
+    delete process.env.COHOST_DATA_DIR;
   }
 });
 

@@ -1579,7 +1579,7 @@ mod cause_watch_tests {
             lock: Arc::new(cohost_control::lock::LifecycleLock::new(
                 cohost_control::lock::LockOptions {
                     by: "dashboard".into(),
-                    dir: Some(dir.path().join("lock")),
+                    dir: dir.path().join("lock"),
                     pid: None,
                     alive: None,
                     now: None,

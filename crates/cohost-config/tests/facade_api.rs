@@ -1,7 +1,10 @@
 //! The functions the facade and the dashboard server call that no other test of the crate names (native-core CORE-LAY-003,
 //! CORE-PAR-002): each behavior a wrapper exposes is a public function here, with a test.
 use cohost_config::json_api::{section_exists, unit_settings, unknown_keys_of_config};
-use cohost_config::paths::{config_dir, config_dir_arg, config_dir_in, data_dir, data_dir_in};
+use cohost_config::paths::{
+    config_dir, config_dir_arg, config_dir_in, data_dir, data_dir_in, home_dir_of,
+    user_database_home,
+};
 use cohost_config::units::{UNIT_SETTINGS, units_reading_section};
 use serde_json::{Value, json};
 use std::path::Path;
@@ -38,7 +41,14 @@ fn the_directories_of_the_running_process_are_the_pure_functions_over_its_argume
     );
     assert_eq!(
         data_dir().unwrap(),
-        data_dir_in(test_env, var("COHOST_DATA_DIR").as_deref(), &cwd).unwrap()
+        data_dir_in(
+            test_env,
+            var("COHOST_DATA_DIR").as_deref(),
+            var("XDG_DATA_HOME").as_deref(),
+            home_dir_of(var("HOME").as_deref(), user_database_home).as_deref(),
+            &cwd
+        )
+        .unwrap()
     );
 }
 

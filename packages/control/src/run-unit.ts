@@ -10,7 +10,7 @@
  */
 import { spawn as nodeSpawn, type ChildProcess, type SpawnOptions } from "node:child_process";
 import { join, resolve } from "node:path";
-import { dataDir, findWorkspaceRoot, setLoggingSource, unitSettings } from "@cohost/config";
+import { dataDir, setLoggingSource, unitSettings } from "@cohost/config";
 import {
   controlTokenRefusal, credentialsMessage, messageText, openStore, parseVerifier, peekStore, projectionDir, storeFile, writeProjections,
   type Store, type StoreOptions,
@@ -18,7 +18,7 @@ import {
 import { existsSync } from "node:fs";
 
 export interface RunUnitOptions {
-  /** The workspace root (default: found from the working directory). */
+  /** The checkout root the entry and the service directory are under (default: the working directory). */
   root?: string;
   /** The environment the child starts from (default `process.env`). */
   env?: NodeJS.ProcessEnv;
@@ -48,7 +48,7 @@ export async function runUnit(argv: readonly string[], o: RunUnitOptions = {}): 
   const def = unit === undefined ? undefined : unitSettings(unit);
   if (unit === undefined || rest.length > 0) { err(RUN_UNIT_USAGE); return 2; }
   if (def === undefined || (def.config.length === 0 && def.documents.length === 0)) { err(`run-unit: ${unit} is not a unit that runs on the host`); return 2; }
-  const root = o.root ?? findWorkspaceRoot() ?? process.cwd();
+  const root = o.root ?? process.cwd();
   const env = o.env ?? process.env;
   const refusal = controlTokenRefusal(env);
   if (refusal) { err(`run-unit: ${refusal}`); return 1; }
@@ -73,7 +73,7 @@ export async function runUnit(argv: readonly string[], o: RunUnitOptions = {}): 
   setLoggingSource(() => store.sections().logging);
   let message: string | undefined;
   try {
-    writeProjections(store, root, [def]);
+    writeProjections(store, data, [def]);
     const m = credentialsMessage(store, def.id);
     message = m === undefined ? undefined : messageText(m);
   } catch (e) {
@@ -86,7 +86,7 @@ export async function runUnit(argv: readonly string[], o: RunUnitOptions = {}): 
   if (message !== undefined) childEnv.COHOST_CREDENTIALS_FD = "3";
   else delete childEnv.COHOST_CREDENTIALS_FD;
   const spawn = o.spawn ?? nodeSpawn;
-  const child = spawn(process.execPath, [entry, "--config-dir", projectionDir(root, def.composeName)], {
+  const child = spawn(process.execPath, [entry, "--config-dir", projectionDir(data, def.composeName)], {
     cwd: join(root, "services", unit),
     env: childEnv,
     stdio: message !== undefined ? ["inherit", "inherit", "inherit", "pipe"] : "inherit",

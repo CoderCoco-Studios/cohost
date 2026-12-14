@@ -59,8 +59,9 @@ pub struct Options {
     pub lan_host: Option<String>,
     pub timeouts: Timeouts,
     pub log: Log,
-    /// The workspace root the projections are written under (DSRV-RTE-029). Without one the nearest workspace root above the working
-    /// directory is used, and a start with `COHOST_TEST_ENV` set is refused (DSRV-RTE-039).
+    /// The workspace root the UI, the docs, the seed directory and the Compose files are under; every write goes to the data
+    /// directory instead. Without one the nearest workspace root above the working directory is used, and a start with
+    /// `COHOST_TEST_ENV` set is refused (DSRV-RTE-039).
     pub root: Option<PathBuf>,
     /// The directory of the built UI; `services/dashboard/dist-ui` under the workspace root when absent (DASH-SRV-BUILD-001).
     pub ui_dir: Option<PathBuf>,
@@ -92,7 +93,7 @@ pub enum StartError {
     Settings(String),
     /// Each listener that could not bind, with its port and cause (DASH-HOST-003, DSRV-EMB-006).
     Listen(Vec<ListenError>),
-    /// No workspace root was named and none may be assumed (DSRV-RTE-030).
+    /// No workspace root was named and none may be assumed (DSRV-RTE-039).
     Root(String),
     /// The operating system's random source failed, so no unlock link could be made.
     Random(String),
@@ -379,10 +380,10 @@ pub fn root_from_env(
         .map(PathBuf::from)
 }
 
-/// The workspace root the projections are written under: the explicit one; else, unless the test environment is set, the nearest
-/// workspace root above `cwd`, or `cwd` itself when there is none, as the Node server finds it (DSRV-RTE-030). The fallback is refused
-/// in the test environment (DSRV-RTE-039), as the default data directory and the default key file are: it would name the repository.
-// @spec DSRV-RTE-030, DSRV-RTE-039
+/// The workspace root the UI, the docs and the Compose files are under: the explicit one; else, unless the test environment is set,
+/// the nearest workspace root above `cwd`, or `cwd` itself when there is none. The fallback is refused in the test environment
+/// (DSRV-RTE-039), as the default data directory and the default key file are: it would name the repository.
+// @spec DSRV-RTE-039
 pub fn resolve_root(
     explicit: Option<PathBuf>,
     test_env: bool,
@@ -558,7 +559,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
                 bus: Arc::new(move || cell.get().map_or(BusReach::Connected, |f| f.bus_state())),
                 lock: Some(Arc::new(LifecycleLock::new(LockOptions {
                     by: "dashboard".into(),
-                    dir: Some(root.join("data")),
+                    dir: models_data_dir.clone(),
                     pid: None,
                     alive: None,
                     now: None,
@@ -568,10 +569,9 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
                 probe: config.probe.unwrap_or(Duration::from_millis(PROBE_MS)),
                 now: config.now,
             });
-            // A reflect's personality outbox is applied on this server's own store, under its root (DSRV-STK-040).
+            // A reflect's personality outbox is applied on this server's own store, under its data directory (DSRV-STK-040).
             service.apply_outbox_with(crate::stack::outbox_after_reflect(
                 store.clone(),
-                root.clone(),
                 bus_cell.clone(),
                 dispatch.clone(),
             ));
@@ -682,7 +682,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
     let helpers = crate::helpers::Helpers::new(crate::helpers::HelpersSetup {
         configured: helper,
         store: store.clone(),
-        root: root.clone(),
+        cwd: models_data_dir.clone(),
         redis_url,
         prefix: DEFAULT_PREFIX.to_string(),
         feed: feed.clone(),
@@ -706,7 +706,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
         voice_url: crate::urls::voice_url_from_env(),
         upstream: crate::upstream::Upstream::default(),
         uploads: settings.uploads,
-        root,
+        data_dir: models_data_dir.clone(),
         viewers,
         bus: bus.clone(),
         host: match &stack {

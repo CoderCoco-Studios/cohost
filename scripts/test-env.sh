@@ -2,7 +2,7 @@
 # Runs the given command (a test run) with a throwaway data directory and a throwaway config directory holding copies of the
 # shipped config/*.example.* files, with the settings store's master key pointed inside it, and removes both when the
 # command ends. COHOST_TEST_ENV makes the data directory and the key file given count (config CFG-DIR-006, settings-store
-# STORE-KEY-001). No test writes under the checkout's data/ (log files included) or opens the owner's settings store or
+# STORE-KEY-001). No test writes under the owner's data folder (log files included) or opens the owner's settings store or
 # master key.
 # @spec DEPLOY-TOOL-022
 set -euo pipefail

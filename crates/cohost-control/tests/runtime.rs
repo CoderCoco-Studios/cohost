@@ -21,6 +21,8 @@ fn runtime_with(
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
             cwd: ws.path().to_path_buf(),
+            data_dir: ws.path().to_path_buf().join("data"),
+            version: "0.0.0-test".into(),
             env: env
                 .iter()
                 .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -629,6 +631,8 @@ async fn data_memory_exists_before_the_reflect_one_shot_runs_and_no_other_action
         compose: ComposeBuilderOptions {
             exec: d.clone(),
             cwd: ws.path().to_path_buf(),
+            data_dir: ws.path().to_path_buf().join("data"),
+            version: "0.0.0-test".into(),
             env: BTreeMap::new(),
             on_path: Some(Box::new(|n, _| n == "docker")),
             observe: NoGpu,
@@ -745,6 +749,8 @@ async fn a_data_logs_that_cannot_be_created_is_a_warning_and_the_command_still_r
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
             cwd: ws.path().to_path_buf(),
+            data_dir: ws.path().to_path_buf().join("data"),
+            version: "0.0.0-test".into(),
             env: BTreeMap::new(),
             on_path: Some(Box::new(|n, _| n == "docker")),
             observe: NoGpu,
@@ -774,7 +780,7 @@ async fn a_windows_docker_exe_names_the_forwarded_variables_once_in_wslenv() {
             }))
         }
     }
-    let names = "COHOST_ISOLATION:KOKORO_IMAGE:SPEACHES_IMAGE";
+    let names = "COHOST_ISOLATION:KOKORO_IMAGE:SPEACHES_IMAGE:COHOST_DATA_DIR/p:COHOST_VERSION";
     let run = |env: Vec<(&'static str, &'static str)>,
                preset_pairs: Vec<(&'static str, &'static str)>| async move {
         let exec = quiet();
@@ -791,6 +797,8 @@ async fn a_windows_docker_exe_names_the_forwarded_variables_once_in_wslenv() {
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
                 cwd: ws.path().to_path_buf(),
+                data_dir: ws.path().to_path_buf().join("data"),
+                version: "0.0.0-test".into(),
                 env: env
                     .into_iter()
                     .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -822,7 +830,7 @@ async fn a_windows_docker_exe_names_the_forwarded_variables_once_in_wslenv() {
     );
     assert_eq!(
         run(vec![("WSLENV", "PATH/l:COHOST_ISOLATION/u")], mouth.clone()).await["WSLENV"],
-        "PATH/l:COHOST_ISOLATION/u:KOKORO_IMAGE:SPEACHES_IMAGE",
+        "PATH/l:COHOST_ISOLATION/u:KOKORO_IMAGE:SPEACHES_IMAGE:COHOST_DATA_DIR/p:COHOST_VERSION",
         "named once"
     );
     let empty = run(vec![], vec![]).await;
@@ -920,6 +928,8 @@ async fn a_cancelled_one_shot_stops_waiting_and_following_its_container() {
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
             cwd: ws.path().to_path_buf(),
+            data_dir: ws.path().to_path_buf().join("data"),
+            version: "0.0.0-test".into(),
             env: BTreeMap::new(),
             on_path: Some(Box::new(|n, _| n == "docker")),
             observe: NoGpu,

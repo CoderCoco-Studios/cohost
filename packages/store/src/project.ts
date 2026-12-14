@@ -14,10 +14,10 @@ export type ProjectionUnit = Pick<UnitSettings, "id" | "composeName" | "config" 
 /** The projection of the `models` container (STORE-PROJ-005): the sections `ollamaModels` reads, no document. */
 export const MODELS_PROJECTION: ProjectionUnit = json<ProjectionUnit[]>(binding.projectedUnits()).at(-1)!;
 
-/** The directory every projection is written under: `data/projections` under the workspace root `root` (STORE-PROJ-002). */
-export const projectionsDir = (root: string): string => join(root, "data", "projections");
+/** The directory every projection is written under: `projections` under the data folder `data` (STORE-PROJ-002). */
+export const projectionsDir = (data: string): string => join(data, "projections");
 /** One unit's projection directory, the one its container mounts at `/app/config`. */
-export const projectionDir = (root: string, composeName: string): string => join(projectionsDir(root), composeName);
+export const projectionDir = (data: string, composeName: string): string => join(projectionsDir(data), composeName);
 
 /** The units that get a projection: every unit that declares a section or a document, then the `models` container. */
 export function projectedUnits(): ProjectionUnit[] { return json(call(() => binding.projectedUnits())); }
@@ -27,11 +27,11 @@ export function projectedUnits(): ProjectionUnit[] { return json(call(() => bind
 export function projectionOf(store: Store, unit: ProjectionUnit): Projection { return store.projectionOf(unit) as Projection; }
 
 /**
- * Writes the projections of `only` (default every projected unit, STORE-PROJ-003) under the workspace root `root`, from one read
+ * Writes the projections of `only` (default every projected unit, STORE-PROJ-003) under the data folder `data`, from one read
  * transaction (STORE-PROJ-002).
  */
 // @spec STORE-PROJ-002, STORE-PROJ-003, STORE-PROJ-005, DEPLOY-SECRET-010
-export function writeProjections(store: Store, root: string, only?: readonly ProjectionUnit[]): void { store.writeProjections(root, only); }
+export function writeProjections(store: Store, data: string, only?: readonly ProjectionUnit[]): void { store.writeProjections(data, only); }
 
 /** The projections of every unit that declares the `personality` document (STORE-PROJ-006, STORE-OUT-002). */
 export function personalityUnits(): ProjectionUnit[] { return json(call(() => binding.personalityUnits())); }

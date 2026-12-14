@@ -227,6 +227,8 @@ fn harness_with<S: StackReader + Send + Sync + 'static>(o: Opts, observe_reader:
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
                 cwd: cwd.path().to_path_buf(),
+                data_dir: cwd.path().to_path_buf().join("data"),
+                version: "0.0.0-test".into(),
                 env: o
                     .env
                     .iter()
@@ -319,11 +321,14 @@ async fn launch_reports_compose_build_runs_the_streamed_up_in_start_scope_with_a
         )
     );
     assert_eq!(calls[1].timeout_ms, Some(30 * 60_000));
+    let data = h.cwd.path().join("data").display().to_string();
     assert_eq!(
         calls[1].env,
         [
             ("BASE", "1"),
+            ("COHOST_DATA_DIR", data.as_str()),
             ("COHOST_ISOLATION", ""),
+            ("COHOST_VERSION", "0.0.0-test"),
             ("KOKORO_IMAGE", ""),
             ("SPEACHES_IMAGE", "")
         ]
@@ -1016,6 +1021,8 @@ async fn stop_all_restart_all_and_consolidate_run_no_command_with_an_output_call
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
                 cwd: cwd.path().to_path_buf(),
+                data_dir: cwd.path().to_path_buf().join("data"),
+                version: "0.0.0-test".into(),
                 env: Default::default(),
                 on_path: Some(Box::new(|n, _| n == "docker")),
                 observe: NoGpu,

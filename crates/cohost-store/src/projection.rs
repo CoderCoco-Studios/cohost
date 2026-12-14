@@ -41,14 +41,14 @@ pub fn models_projection() -> ProjectionUnit {
     }
 }
 
-/// The directory every projection is written under: `data/projections` under the workspace root `root` (STORE-PROJ-002).
-pub fn projections_dir(root: &Path) -> PathBuf {
-    root.join("data").join("projections")
+/// The directory every projection is written under: `projections` under the data folder `data` (STORE-PROJ-002).
+pub fn projections_dir(data: &Path) -> PathBuf {
+    data.join("projections")
 }
 
 /// One unit's projection directory, the one its container mounts at `/app/config`.
-pub fn projection_dir(root: &Path, compose_name: &str) -> PathBuf {
-    projections_dir(root).join(compose_name)
+pub fn projection_dir(data: &Path, compose_name: &str) -> PathBuf {
+    projections_dir(data).join(compose_name)
 }
 
 fn is_unit_name(n: &str) -> bool {
@@ -128,35 +128,35 @@ pub fn projection_of(store: &mut Store, unit: &ProjectionUnit) -> Result<Value, 
     store.db.read(|c| projection_in(c, unit))
 }
 
-/// Writes the projections of `only` (default every projected unit, STORE-PROJ-003) under the workspace root `root`, from one read
-/// transaction: `data/projections/<composeName>/settings.json`, the directory created with mode 0700, the file written with mode 0600
+/// Writes the projections of `only` (default every projected unit, STORE-PROJ-003) under the data folder `data`, from one read
+/// transaction: `<data>/projections/<composeName>/settings.json`, the directory created with mode 0700, the file written with mode 0600
 /// through a temporary file in the same directory and a rename (STORE-PROJ-002). When `only` is not given, each directory under
-/// `data/projections/` that names none of them is removed. A Compose name outside lower-case letters, digits and hyphens, or a
+/// `<data>/projections/` that names none of them is removed. A Compose name outside lower-case letters, digits and hyphens, or a
 /// directory that is a symbolic link, fails before anything is written, naming it.
 // @spec STORE-PROJ-002, STORE-PROJ-003, STORE-PROJ-005, DEPLOY-SECRET-010
 pub fn write_projections(
     store: &mut Store,
-    root: &Path,
+    data: &Path,
     only: Option<&[ProjectionUnit]>,
 ) -> Result<(), StoreError> {
-    project(store, root, only, false).map(|_| ())
+    project(store, data, only, false).map(|_| ())
 }
 
 /// The stack read and every unit's projection from one read transaction, so the Compose choices and the files the containers mount come
 /// from one revision (STORE-PROJ-003, STORE-SET-008); writes the projections and returns the stack read.
 // @spec STORE-PROJ-003, STORE-SET-008
-pub fn project_stack(store: &mut Store, root: &Path) -> Result<StackRead, StoreError> {
-    project(store, root, None, true).map(|r| r.expect("the stack read was asked for"))
+pub fn project_stack(store: &mut Store, data: &Path) -> Result<StackRead, StoreError> {
+    project(store, data, None, true).map(|r| r.expect("the stack read was asked for"))
 }
 
 fn project(
     store: &mut Store,
-    root: &Path,
+    data: &Path,
     only: Option<&[ProjectionUnit]>,
     with_stack: bool,
 ) -> Result<Option<StackRead>, StoreError> {
     let units: Vec<ProjectionUnit> = only.map_or_else(projected_units, <[ProjectionUnit]>::to_vec);
-    let base = projections_dir(root);
+    let base = projections_dir(data);
     for u in &units {
         if !is_unit_name(&u.compose_name) {
             return Err(StoreError::new(
@@ -168,8 +168,8 @@ fn project(
             ));
         }
     }
-    let mut dirs = vec![root.join("data"), base.clone()];
-    dirs.extend(units.iter().map(|u| projection_dir(root, &u.compose_name)));
+    let mut dirs = vec![data.to_path_buf(), base.clone()];
+    dirs.extend(units.iter().map(|u| projection_dir(data, &u.compose_name)));
     if let Some(d) = dirs.iter().find(|d| is_link(d)) {
         return Err(StoreError::new(
             "usage",
@@ -204,7 +204,7 @@ fn project(
         .mode(0o700)
         .create(&base)?;
     for (u, projection) in &all {
-        let dir = projection_dir(root, &u.compose_name);
+        let dir = projection_dir(data, &u.compose_name);
         fs::DirBuilder::new()
             .recursive(true)
             .mode(0o700)

@@ -56,7 +56,7 @@ test("a projection directory that names no unit is removed; a symbolic link fail
   assert.equal(existsSync(join(projectionsDir(ws), "retired-unit")), false);
 
   const other = root();
-  mkdirSync(join(other, "data", "projections"), { recursive: true });
+  mkdirSync(projectionsDir(other), { recursive: true });
   symlinkSync(mkdtempSync(join(tmpdir(), "elsewhere-")), projectionDir(other, "chat"));
   assert.throws(() => writeProjections(s, other), /chat is a symbolic link/);
   assert.ok(lstatSync(projectionDir(other, "chat")).isSymbolicLink(), "nothing replaced the link");

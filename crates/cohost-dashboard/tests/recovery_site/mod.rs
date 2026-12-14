@@ -296,7 +296,7 @@ pub fn deps_over(paths: &Paths, o: &Opts, valid: &Valid) -> (RecoveryDeps, PathB
         owner: super::common::owner_key(),
         lock: Arc::new(LifecycleLock::new(LockOptions {
             by: "dashboard".into(),
-            dir: Some(lock_dir.clone()),
+            dir: lock_dir.clone(),
             pid: None,
             alive: None,
             now: None,

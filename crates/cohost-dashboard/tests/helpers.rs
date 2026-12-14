@@ -253,7 +253,7 @@ fn alone(
             Arc::new(Runner(runner.clone())) as Arc<dyn HelperRunner>,
         )),
         store,
-        root: dir.path().to_path_buf(),
+        cwd: dir.path().to_path_buf(),
         redis_url: REDIS.into(),
         prefix: "cohost".into(),
         feed: feed.clone(),
@@ -366,8 +366,9 @@ async fn an_authorized_start_runs_the_program_with_the_fixed_arguments_the_key_o
     let seen = s.runner.last();
     assert_eq!(seen.program, s.program);
     assert_eq!(
-        seen.cwd, s.root,
-        "the workspace root is the working directory"
+        seen.cwd,
+        s.root.parent().unwrap().join("data"),
+        "the data directory is the working directory"
     );
     assert_eq!(
         seen.args,

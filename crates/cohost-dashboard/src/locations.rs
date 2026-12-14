@@ -28,6 +28,9 @@ pub fn armed() -> bool {
 pub struct Surroundings {
     /// The home directory of the user the process runs as.
     pub home: Option<PathBuf>,
+    /// The process's `HOME` and `XDG_DATA_HOME`, which the per-user data folder is found from (config CFG-DIR-007).
+    pub home_env: Option<String>,
+    pub xdg_data_home: Option<String>,
     /// The repository checkout this program was built from.
     pub checkout: Option<PathBuf>,
     /// The directory of the default master key file (`~/.config/cohost` under the home directory of the user database).
@@ -47,6 +50,8 @@ impl Surroundings {
         Surroundings {
             key_dir: home.as_ref().map(|h| h.join(".config").join("cohost")),
             main_checkout: checkout.as_deref().and_then(main_checkout_of),
+            home_env: std::env::var("HOME").ok(),
+            xdg_data_home: std::env::var("XDG_DATA_HOME").ok(),
             home,
             checkout,
         }
@@ -442,9 +447,25 @@ pub fn unnamed_bus(test_run: bool, bus_named: bool, url_named: bool) -> Result<(
     Ok(())
 }
 
+/// The per-user data folder outside a test run (DSRV-RTE-030): from `XDG_DATA_HOME`, else `HOME`, else the user database's home
+/// directory (config CFG-DIR-007), whatever the test environment says, and never from the working directory.
+fn per_user_data_dir(around: &Surroundings, cwd: &Path) -> Result<PathBuf, String> {
+    let home =
+        cohost_config::paths::home_dir_of(around.home_env.as_deref(), || around.home.clone());
+    cohost_config::paths::data_dir_in(
+        false,
+        None,
+        around.xdg_data_home.as_deref(),
+        home.as_deref(),
+        cwd,
+    )
+    .map_err(|e| e.message)
+}
+
 /// The locations of a start: in a test run every one named and under `temp`, outside one the Node server's defaults (DSRV-LOC-001 to
 /// -003, -005). The refusal says which location and why, and nothing has been opened, created, locked or bound.
 // @spec DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-008, DSRV-LOC-016, DSRV-LOC-017, DSRV-LOC-018, DSRV-LOC-019, DSRV-LOC-020
+// @spec DSRV-RTE-030
 pub fn resolve_locations(
     given: Given,
     test_run: bool,
@@ -457,7 +478,10 @@ pub fn resolve_locations(
             cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
         });
         return Ok(Locations {
-            data_dir: given.data_dir.unwrap_or_else(|| root.join("data")),
+            data_dir: match given.data_dir {
+                Some(d) => d,
+                None => per_user_data_dir(around, cwd)?,
+            },
             key_file: given.key_file,
             ui_dir: given
                 .ui_dir

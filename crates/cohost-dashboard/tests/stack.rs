@@ -916,7 +916,7 @@ async fn the_running_overrides_of_a_section_are_the_override_names_with_the_runn
 fn lock_in(dir: &Path, by: &str, pid: u32) -> Arc<LifecycleLock> {
     Arc::new(LifecycleLock::new(LockOptions {
         by: by.into(),
-        dir: Some(dir.to_path_buf()),
+        dir: dir.to_path_buf(),
         pid: Some(pid),
         alive: Some(Box::new(|_| true)),
         now: Some(Box::new(|| 1_700_000_000_000)),

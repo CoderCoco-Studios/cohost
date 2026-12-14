@@ -29,7 +29,7 @@ pub struct ComposeRuntimeOptions<E, S> {
     pub manifest: Option<Vec<ServiceDef>>,
     /// What runs around a command that may start a container: the projections and the delivery.
     pub provision: Arc<dyn Provisioner + Send + Sync>,
-    /// Where a warning goes (the `data/logs` directory could not be created); standard error by default.
+    /// Where a warning goes (the data folder's `logs` directory could not be created); standard error by default.
     pub warn: Option<Warn>,
 }
 
@@ -37,6 +37,7 @@ pub struct ComposeRuntimeOptions<E, S> {
 pub struct ComposeRuntime<E, S> {
     exec: E,
     root: PathBuf,
+    data_dir: PathBuf,
     env: BTreeMap<String, String>,
     manifest: Vec<ServiceDef>,
     pub(crate) provision: Arc<dyn Provisioner + Send + Sync>,
@@ -104,6 +105,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
         Self {
             exec,
             root,
+            data_dir: o.compose.data_dir.clone(),
             env,
             manifest: o.manifest.unwrap_or_else(|| service_manifest().to_vec()),
             provision: o.provision,
@@ -114,7 +116,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
 
     fn ensure_logs(&self) {
         let warn = self.warn.clone();
-        ensure_logs_dir(&self.root, &move |m| warn(m));
+        ensure_logs_dir(&self.data_dir, &move |m| warn(m));
     }
 
     /// Runs a built command, or returns why it could not be built.
@@ -198,7 +200,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
         self.one_shot("reembed").await
     }
 
-    /// Runs the one-shot memory reflection pass, a fixed job like `consolidate`. The pass leaves the personality outbox in `data/memory`,
+    /// Runs the one-shot memory reflection pass, a fixed job like `consolidate`. The pass leaves the personality outbox in the data folder's `memory`,
     /// which is created here first so it belongs to the user running the control plane and not to Compose's root.
     // @spec CTRL-RUNTIME-023, CTRL-STACK-061
     pub async fn reflect(&self) -> RuntimeResult {
@@ -216,7 +218,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
         };
         self.ensure_logs(); // CTRL-RUNTIME-016
         if job == "reflect"
-            && let Err(d) = ensure_memory_dir(&self.root)
+            && let Err(d) = ensure_memory_dir(&self.data_dir)
         {
             return RuntimeResult::fail(d); // CTRL-STACK-061
         }

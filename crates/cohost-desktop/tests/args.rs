@@ -77,7 +77,7 @@ fn an_unknown_argument_a_missing_value_or_a_repeat_is_an_error() {
 // @spec DESK-PROC-001, DASH-SRV-CTRL-012
 #[test]
 fn the_usage_line_names_the_two_options_and_the_status_is_two() {
-    assert_eq!(USAGE, "usage: mise run app [--host <address>] [--advanced]");
+    assert_eq!(USAGE, "usage: cohost [--host <address>] [--advanced]");
     assert!(
         USAGE.contains("--host <address>")
             && USAGE.contains("--advanced")

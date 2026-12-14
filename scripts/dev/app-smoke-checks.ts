@@ -13,7 +13,7 @@ export const DISPLAY_CAUSE = "the display could not be opened";
 export const NO_WINDOW_LAYER_CAUSE = "this build has no window layer";
 
 /** The usage line of a bad argument (args.rs `USAGE`) and the status that goes with it (`USAGE_STATUS`). */
-export const USAGE_LINE = "usage: mise run app [--host <address>] [--advanced]";
+export const USAGE_LINE = "usage: cohost [--host <address>] [--advanced]";
 export const USAGE_STATUS = 2;
 
 /** The status of an app that stopped on SIGTERM: 128 plus the signal number (DESK-PROC-010). */

@@ -178,11 +178,12 @@ test("the application services and one-shots run the twelve published images at 
 });
 
 // @spec DEPLOY-COMPOSE-045
-test("each engine built under docker/ keeps its build section, its context relative to the Compose file's directory, and labels its image with the app's version", () => {
+test("each engine keeps its build section, stt-* with the context docker/<service> and tts-pocket its pinned Git URL, and labels its image with the app's version", () => {
   for (const name of Object.keys(ENGINES)) {
     const build = compose.services[name]!.build as { context?: string; labels?: Record<string, string> } | undefined;
-    assert.ok(build?.context && !build.context.startsWith("/"), `${name}: a relative or remote context`);
-    assert.deepEqual(build.labels, { "dev.codercoco.cohost.version": "${COHOST_VERSION}", "org.opencontainers.image.version": "${COHOST_VERSION}" }, name);
+    if (name === "tts-pocket") assert.match(build?.context ?? "", /^https:\/\/github\.com\/.+\.git#[0-9a-f]{40}$/, name);
+    else assert.equal(build?.context, `docker/${name}`, name);
+    assert.deepEqual(build?.labels, { "dev.codercoco.cohost.version": "${COHOST_VERSION}", "org.opencontainers.image.version": "${COHOST_VERSION}" }, name);
   }
 });
 

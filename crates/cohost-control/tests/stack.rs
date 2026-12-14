@@ -1069,3 +1069,22 @@ impl cohost_control::stack::RestartUnit for NoRestart {
         }
     }
 }
+
+// @spec CTRL-STACK-062
+#[tokio::test]
+async fn a_runtime_copy_that_cannot_be_written_is_docker_unavailable_and_an_action_fails_running_nothing()
+ {
+    let h = harness(ok_ps(&[]), None, None, None);
+    std::fs::remove_dir_all(h.cwd.path().join("app/docker/stt-nemotron")).unwrap();
+    let st = h.stack.status().await;
+    assert!(!st.docker.ok);
+    let detail = st.docker.detail.unwrap();
+    assert!(
+        detail.starts_with("the Compose files cannot be copied to the data folder: ")
+            && detail.contains("stt-nemotron"),
+        "{detail}"
+    );
+    let r = h.stack.stop_all().await;
+    assert_eq!((r.ok, r.detail.as_deref()), (false, Some(detail.as_str())));
+    assert!(h.exec.runs().is_empty(), "nothing ran");
+}

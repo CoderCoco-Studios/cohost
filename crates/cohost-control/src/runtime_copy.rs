@@ -79,8 +79,8 @@ impl ComposeFiles {
                 for entry in read {
                     let entry =
                         entry.map_err(|e| format!("{} cannot be read: {e}", dir.display()))?;
-                    let kind = entry
-                        .file_type()
+                    // A symbolic link is followed: a linked folder is copied as a folder.
+                    let kind = std::fs::metadata(entry.path())
                         .map_err(|e| format!("{} cannot be read: {e}", entry.path().display()))?;
                     let child = rel.join(entry.file_name());
                     if kind.is_dir() {
@@ -107,8 +107,10 @@ pub fn write_runtime_copy(files: &ComposeFiles, dir: &Path) -> Result<(), String
     for (rel, source) in &entries {
         let bytes = std::fs::read(source)
             .map_err(|e| format!("{} cannot be read: {e}", source.display()))?;
+        let mode = copy_mode(source)?;
         let target = dir.join(rel);
-        if std::fs::read(&target).is_ok_and(|have| have == bytes) {
+        let same_mode = std::fs::metadata(&target).is_ok_and(|m| m.permissions() == mode);
+        if same_mode && std::fs::read(&target).is_ok_and(|have| have == bytes) {
             continue;
         }
         let parent = target.parent().unwrap_or(dir);
@@ -123,11 +125,7 @@ pub fn write_runtime_copy(files: &ComposeFiles, dir: &Path) -> Result<(), String
             next()
         ));
         let written = std::fs::write(&tmp, &bytes)
-            .and_then(|()| {
-                // The entrypoint and any script keep the resource's permission bits.
-                let mode = std::fs::metadata(source)?.permissions();
-                std::fs::set_permissions(&tmp, mode)
-            })
+            .and_then(|()| std::fs::set_permissions(&tmp, mode))
             .and_then(|()| std::fs::rename(&tmp, &target));
         if let Err(e) = written {
             let _ = std::fs::remove_file(&tmp);
@@ -137,7 +135,24 @@ pub fn write_runtime_copy(files: &ComposeFiles, dir: &Path) -> Result<(), String
     remove_strays(&dir.join("docker"), Path::new(""), &entries)
 }
 
-/// Removes every file under `docker` of the copy that no entry names.
+/// The permission bits a copy of `source` gets: the resource's (the entry point stays executable), always writable by its owner so
+/// the next rewrite can replace it.
+fn copy_mode(source: &Path) -> Result<std::fs::Permissions, String> {
+    let mut mode = std::fs::metadata(source)
+        .map_err(|e| format!("{} cannot be read: {e}", source.display()))?
+        .permissions();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        mode.set_mode(mode.mode() | 0o200);
+    }
+    #[cfg(not(unix))]
+    mode.set_readonly(false);
+    Ok(mode)
+}
+
+/// Removes every file under `docker` of the copy that no entry names, and every folder left empty, keeping a temporary file
+/// another command may still be writing.
 fn remove_strays(root: &Path, rel: &Path, entries: &[(PathBuf, PathBuf)]) -> Result<(), String> {
     let dir = root.join(rel);
     let read = match std::fs::read_dir(&dir) {
@@ -152,7 +167,11 @@ fn remove_strays(root: &Path, rel: &Path, entries: &[(PathBuf, PathBuf)]) -> Res
         let is_dir = entry.file_type().is_ok_and(|t| t.is_dir());
         if is_dir {
             remove_strays(root, &child, entries)?;
-        } else if !is_temporary(&child)
+            if std::fs::read_dir(&path).is_ok_and(|mut d| d.next().is_none()) {
+                std::fs::remove_dir(&path)
+                    .map_err(|e| format!("{} cannot be removed: {e}", path.display()))?;
+            }
+        } else if !is_live_temporary(&child, &path)
             && !entries
                 .iter()
                 .any(|(r, _)| *r == Path::new("docker").join(&child))
@@ -164,11 +183,19 @@ fn remove_strays(root: &Path, rel: &Path, entries: &[(PathBuf, PathBuf)]) -> Res
     Ok(())
 }
 
-/// A temporary file another command is writing: never a stray, or its rename would fail.
-fn is_temporary(rel: &Path) -> bool {
-    rel.file_name()
+/// How long a temporary file is taken to be another command's write in progress; an older one was left by a process that ended.
+const TEMPORARY_LIFETIME: std::time::Duration = std::time::Duration::from_secs(600);
+
+/// A temporary file another command may still be writing (younger than `TEMPORARY_LIFETIME`): never a stray, or its rename would fail.
+fn is_live_temporary(rel: &Path, path: &Path) -> bool {
+    let named = rel
+        .file_name()
         .map(|n| n.to_string_lossy())
-        .is_some_and(|n| n.starts_with('.') && n.ends_with(".tmp"))
+        .is_some_and(|n| n.starts_with('.') && n.ends_with(".tmp"));
+    named
+        && std::fs::metadata(path)
+            .and_then(|m| m.modified())
+            .is_ok_and(|t| t.elapsed().is_ok_and(|age| age < TEMPORARY_LIFETIME))
 }
 
 fn next() -> u64 {

@@ -1057,6 +1057,10 @@ async fn a_dot_env_in_the_runtime_copy_refuses_every_command_and_is_never_read()
             want
         );
         assert!(h.exec.calls().is_empty(), "nothing ran");
+        assert!(
+            !runtime.join("docker-compose.yml").exists(),
+            "the refusal comes before the copy is written"
+        );
     }
 }
 

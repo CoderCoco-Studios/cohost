@@ -315,3 +315,183 @@ async fn every_copy_addresses_the_one_project_with_no_project_flag() {
         assert!(text.starts_with("name: cohost\n"));
     }
 }
+
+// @spec CTRL-STACK-062
+#[test]
+fn the_copy_of_the_repository_holds_every_container_file_the_compose_file_mounts_or_builds_from() {
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .unwrap();
+    let t = tempfile::tempdir().unwrap();
+    cohost_control::runtime_copy::write_runtime_copy(&ComposeFiles::checkout(&repo), t.path())
+        .unwrap();
+    let text = std::fs::read_to_string(repo.join("docker-compose.yml")).unwrap();
+    let doc = cohost_config::yaml::parse_yaml(&text).unwrap();
+    let mut named = vec![];
+    for (_, svc) in doc["services"].as_object().unwrap() {
+        if let Some(ctx) = svc["build"]["context"].as_str()
+            && !ctx.contains("://")
+        {
+            named.push(ctx.trim_start_matches("./").to_string());
+        }
+        for v in svc["volumes"].as_array().into_iter().flatten() {
+            let source = v
+                .as_str()
+                .map(|s| s.split(':').next().unwrap().to_string())
+                .or_else(|| v["source"].as_str().map(String::from));
+            if let Some(s) = source.filter(|s| s.starts_with("./") || s.starts_with("docker/")) {
+                named.push(s.trim_start_matches("./").to_string());
+            }
+        }
+    }
+    assert!(named.len() >= 3, "{named:?}");
+    for rel in named {
+        let (src, copy) = (repo.join(&rel), t.path().join(&rel));
+        if src.is_dir() {
+            assert_eq!(
+                tree(&src),
+                tree(&copy),
+                "{rel}: every file of the folder is copied"
+            );
+        } else {
+            assert_eq!(
+                std::fs::read(&src).unwrap(),
+                std::fs::read(&copy).unwrap(),
+                "{rel}"
+            );
+        }
+    }
+}
+
+// @spec CTRL-STACK-062
+#[tokio::test]
+async fn a_copy_file_that_cannot_be_written_runs_no_command_and_the_detail_names_it() {
+    let t = tempfile::tempdir().unwrap();
+    let e = exec();
+    let b = builder(
+        &e,
+        &t.path().join("data"),
+        common::shipped(t.path()),
+        off(),
+        &[],
+    );
+    // A folder where the Compose file belongs: the rename over it fails, whoever runs the test.
+    let target = b.runtime_dir().join("docker-compose.yml");
+    std::fs::create_dir_all(target.join("x")).unwrap();
+    let err = b.observe(&["ps"]).await.unwrap_err();
+    assert!(
+        err.contains(&format!("{} cannot be written", target.display())),
+        "{err}"
+    );
+    assert!(e.calls().is_empty(), "nothing ran");
+}
+
+// @spec CTRL-STACK-062
+#[tokio::test]
+async fn a_stray_that_cannot_be_removed_runs_no_command_and_the_detail_names_it() {
+    let t = tempfile::tempdir().unwrap();
+    let probe = t.path().join("probe");
+    std::fs::write(&probe, "").unwrap();
+    if std::os::unix::fs::MetadataExt::uid(&std::fs::metadata(&probe).unwrap()) == 0 {
+        eprintln!("skipped: root removes any file");
+        return;
+    }
+    let e = exec();
+    let b = builder(
+        &e,
+        &t.path().join("data"),
+        common::shipped(t.path()),
+        off(),
+        &[],
+    );
+    b.observe(&["ps"]).await.unwrap();
+    let dir = b.runtime_dir().join("docker/stt-nemotron");
+    std::fs::write(dir.join("stale.py"), "x").unwrap();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+    let err = b.observe(&["ps"]).await.unwrap_err();
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    assert!(
+        err.contains(&format!(
+            "{} cannot be removed",
+            dir.join("stale.py").display()
+        )),
+        "{err}"
+    );
+}
+
+// @spec CTRL-STACK-062
+#[tokio::test]
+async fn a_mode_change_is_copied_a_linked_folder_is_followed_and_stale_temporaries_and_empty_folders_go()
+ {
+    let t = tempfile::tempdir().unwrap();
+    let files = common::shipped(t.path());
+    let res = t.path().join("app");
+    // A folder of the engine's sources that is a symbolic link is copied as a folder.
+    let shared = t.path().join("shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(shared.join("model.toml"), "m").unwrap();
+    std::os::unix::fs::symlink(&shared, res.join("docker/stt-kyutai/configs")).unwrap();
+    let b = builder(&exec(), &t.path().join("data"), files, off(), &[]);
+    b.observe(&["ps"]).await.unwrap();
+    let copy = b.runtime_dir().to_path_buf();
+    assert_eq!(
+        std::fs::read_to_string(copy.join("docker/stt-kyutai/configs/model.toml")).unwrap(),
+        "m"
+    );
+
+    let entry = res.join("docker/tts-pocket/entrypoint.sh");
+    std::fs::set_permissions(&entry, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let stale = copy.join("docker/stt-nemotron/.Dockerfile.1.0.tmp");
+    let live = copy.join("docker/stt-nemotron/.Dockerfile.2.0.tmp");
+    for p in [&stale, &live] {
+        std::fs::write(p, "part").unwrap();
+    }
+    std::fs::File::options()
+        .write(true)
+        .open(&stale)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(3600))
+        .unwrap();
+    std::fs::create_dir_all(copy.join("docker/retired/sub")).unwrap();
+    std::fs::write(copy.join("docker/retired/sub/old"), "x").unwrap();
+    b.observe(&["ps"]).await.unwrap();
+
+    let mode = std::fs::metadata(copy.join("docker/tts-pocket/entrypoint.sh"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(
+        mode & 0o777,
+        0o755,
+        "the new mode reaches the copy though the bytes are the same"
+    );
+    assert!(
+        !stale.exists(),
+        "a temporary file left by an ended process is removed"
+    );
+    assert!(
+        live.exists(),
+        "a recent temporary file may be another command's write"
+    );
+    assert!(
+        !copy.join("docker/retired").exists(),
+        "an emptied folder is removed"
+    );
+}
+
+// @spec CTRL-STACK-062
+#[tokio::test]
+async fn a_read_only_resource_gives_a_copy_its_owner_can_rewrite() {
+    let t = tempfile::tempdir().unwrap();
+    let files = common::shipped(t.path());
+    let gpu = t.path().join("app/compose/docker-compose.gpu.yml");
+    std::fs::set_permissions(&gpu, std::fs::Permissions::from_mode(0o444)).unwrap();
+    let b = builder(&exec(), &t.path().join("data"), files, off(), &[]);
+    b.observe(&["ps"]).await.unwrap();
+    let mode = std::fs::metadata(b.runtime_dir().join("docker-compose.gpu.yml"))
+        .unwrap()
+        .permissions()
+        .mode();
+    assert_eq!(mode & 0o777, 0o644);
+}

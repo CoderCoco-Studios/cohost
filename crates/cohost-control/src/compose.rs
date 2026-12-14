@@ -723,7 +723,10 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
     /// sees and acts on every container of the project whatever the settings now derive; the store's `stack` section, or its
     /// defaults when the store cannot be used.
     pub async fn observe<A: AsRef<str>>(&self, args: &[A]) -> Result<ComposeCommand, String> {
-        self.prepare()?;
+        // The `.env` refusal comes before the settings are read; `build` writes the copy.
+        if let Some(r) = self.dot_env_refusal() {
+            return Err(r);
+        }
         let stack = self.observe_settings().await?;
         self.build(&stack, &COMPOSE_PROFILES, args, None).await
     }

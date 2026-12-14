@@ -1,6 +1,6 @@
 ---
 title: Service health
-description: How to read the Services screen and cohostctl status to tell which parts of the co-host are up, degraded, off or pretending.
+description: How to read the Services screen and the stack status to tell which parts of the co-host are up, degraded, off or pretending.
 track: simple
 verified: a86e930
 ---

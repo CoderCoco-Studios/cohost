@@ -411,6 +411,7 @@ impl StackReader for StoreStackReader {
 /// What a stack is built from: the layout of the app's resources (DSRV-LOC-024), whose Compose files' directory Compose runs in, a read of its settings store's `stack` section and the environment the programs would run in, the data
 /// directory and key file the control plane opens the store from for the delivery of credentials, the `--advanced` switch, and the
 /// cells that hold the bus and the service once they exist.
+// @spec DSRV-LOC-024
 pub struct StackContext {
     pub layout: crate::locations::Layout,
     pub read: Read,

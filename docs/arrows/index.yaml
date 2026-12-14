@@ -98,8 +98,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
-    next: "287 specs: 285 [x], 2 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause. The specs added since the last audit are not covered by it."
-    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; CFG-DIR specs and code follow in the same stack."
+    next: "287 specs: 285 [x], 2 [ ], 0 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause. The specs added since the last audit are not covered by it."
 
   event-bus:
     status: AUDITED
@@ -592,7 +591,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 404 [x], 3 [ ], 2 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "409 specs: 403 [x], 4 [ ], 2 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DSRV-LOC, DSRV-HLP specs and code follow in the same stack."
 
   desktop-app:
@@ -616,7 +615,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "78 specs: 77 [x], 1 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Open: STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
+    next: "78 specs: 77 [x], 1 [ ], 0 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. Open: STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
     drift: null
 
 

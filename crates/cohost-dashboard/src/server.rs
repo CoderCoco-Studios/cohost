@@ -317,6 +317,7 @@ struct Settings {
     helper_autostart: bool,
 }
 
+// @spec DSRV-LOC-005
 fn read_settings(
     data_dir: PathBuf,
     key_file: Option<PathBuf>,
@@ -434,6 +435,16 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
 /// that mode is valid in this one.
 // @spec DSRV-OWN-001
 pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handle, StartError> {
+    start_in(options, owner, None).await
+}
+
+/// `start_with_owner` over the layout `resolved` when the caller has already resolved it, as the start path has before it opened
+/// anything (DSRV-LOC-023): the server then resolves no layout of its own.
+pub(crate) async fn start_in(
+    options: Options,
+    owner: OwnerKey,
+    resolved: Option<Layout>,
+) -> Result<Handle, StartError> {
     // A process that `main` of the binary did not arm is a test run, whatever its environment says: it resolves no default location
     // that would reach the developer's own settings store, master key or workspace (DSRV-LOC-006, DSRV-LOC-007).
     let test_run = test_run_of(
@@ -462,11 +473,14 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
             "this is a test run and the {what} was not named: the server takes no default Redis address, so a test names its bus or its Redis URL"
         ))
     })?;
-    let layout = resolve_layout(
-        options.root,
-        test_run,
-        &std::env::current_exe().unwrap_or_default(),
-    )?;
+    let layout = match resolved {
+        Some(layout) => layout,
+        None => resolve_layout(
+            options.root,
+            test_run,
+            &std::env::current_exe().unwrap_or_default(),
+        )?,
+    };
     // The host helpers, when the options carry them: the program's place and the runner are settled before anything is opened, so a
     // refusal (DSRV-HLP-002, DSRV-HLP-003) ends the start with nothing started.
     let helper_stop_wait = options.helpers.as_ref().and_then(|h| h.stop_wait);

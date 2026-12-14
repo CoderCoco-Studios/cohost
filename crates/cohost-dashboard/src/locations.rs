@@ -280,10 +280,10 @@ pub fn given_from_process_env() -> Given {
 }
 
 /// `given` with the checkout root the caller names in `COHOST_APP_ROOT` (`app_root`): outside a test run (`test_env` unset or empty)
-/// a value that is set and not empty must name an existing directory, which becomes the root (DSRV-LOC-003), every other location
-/// deriving from it; a value that does not is refused with a message naming the variable (DESK-PROC-023). A test run and an unset or
+/// a value that is set and not empty must name an existing directory, which becomes the root (DSRV-LOC-003) in its canonical form, so
+/// a relative value is read once against the launcher's directory and no location resolved later depends on it (DSRV-LOC-025); a value that does not is refused with a message naming the variable (DESK-PROC-023). A test run and an unset or
 /// empty value leave `given` as it is (DESK-PROC-022).
-// @spec DESK-PROC-022, DESK-PROC-023
+// @spec DESK-PROC-022, DESK-PROC-023, DESK-PROC-024
 pub fn given_with_app_root(
     given: Given,
     test_env: Option<OsString>,
@@ -296,12 +296,16 @@ pub fn given_with_app_root(
         return Ok(given);
     };
     let root = PathBuf::from(root);
-    if !root.is_dir() {
-        return Err(format!(
+    let refused = || {
+        format!(
             "COHOST_APP_ROOT is {}, which is not an existing directory",
             root.display()
-        ));
+        )
+    };
+    if !root.is_dir() {
+        return Err(refused());
     }
+    let root = std::fs::canonicalize(&root).map_err(|_| refused())?;
     Ok(Given {
         root: Some(root),
         ..given

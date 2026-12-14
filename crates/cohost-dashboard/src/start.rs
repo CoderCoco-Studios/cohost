@@ -25,7 +25,7 @@ use crate::recovery::{
     Cause, NoticeSink, Recovery, RecoveryDeps, StackOpsStop, StopAll, Valid, cause_of,
     recovery_address,
 };
-use crate::server::{Handle, Log, Options, StartError, start_with_owner};
+use crate::server::{Handle, Log, Options, StartError, start_in};
 use crate::setup::{Setup, SetupDeps};
 use crate::stack::{StackConfig, StackContext, lossy_env};
 use cohost_control::deliveries::control_token_refusal;
@@ -1287,7 +1287,7 @@ impl Run {
             return Err(ended);
         }
         let options = self.options();
-        match start_with_owner(options, self.owner.clone()).await {
+        match start_in(options, self.owner.clone(), Some(self.loc.layout.clone())).await {
             Ok(handle) => {
                 // Told once normal mode's listeners are bound, and only when setup mode or recovery mode ran (DSRV-EMB-008,
                 // DSRV-EMB-026).

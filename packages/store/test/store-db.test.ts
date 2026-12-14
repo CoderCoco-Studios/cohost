@@ -94,6 +94,7 @@ test("a new store whose opener names no seed directory is refused and leaves no 
   assert.equal(e.kind, "store-seed");
   assert.match(e.message, /seed directory/);
   assert.equal(existsSync(storeFile(sb.data)), false);
+  assert.equal(existsSync(sb.keyFile), false, "no master key is made");
   (await sb.open()).close();
   const again = await sb.open({ seedDir: undefined });
   try { assert.ok(again.config()); } finally { again.close(); }

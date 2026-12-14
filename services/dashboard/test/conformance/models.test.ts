@@ -40,7 +40,7 @@ async function apply(port: number, model: string): Promise<void> {
   assert.equal(r.status, 200, r.text);
 }
 
-// Not run here: the 503 'not built' page of `/avatar` (DASH-AV-AVP-001). The server finds its UI under the working directory's workspace root, which a
+// Not run here: the 503 'not built' page of `/avatar` (DASH-AV-AVP-001). The server finds its UI in the checkout the harness names, which a
 // harness cannot empty of its bundle, so only the crate's own tests (crates/cohost-dashboard/tests/model_routes.rs) show it.
 // Every case writes into the temporary data directory the daemon made for its server (`Server.dataDir`) and nowhere else.
 conformance("the avatar model read and delete routes and the avatar page", {}, (server) => {

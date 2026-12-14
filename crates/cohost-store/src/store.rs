@@ -838,6 +838,7 @@ impl Store {
 
     /// Opens the store, creating and seeding it when it does not exist (STORE-DB-002 to -004, -007, -009; STORE-KEY-002 to -005).
     // @spec STORE-DB-002, STORE-DB-003, STORE-DB-004, STORE-DB-007, STORE-DB-009, STORE-KEY-002, STORE-KEY-003, STORE-KEY-004
+    // @spec STORE-IO-005
     pub fn open(opts: &StoreOptions) -> Result<Store, StoreError> {
         let warn_default = |m: &str| eprintln!("{m}");
         let warn: &dyn Fn(&str) = match &opts.warn {
@@ -858,6 +859,10 @@ impl Store {
             None => default_key_file()?,
         };
         let file = store_file(&opts.data_dir);
+        if opts.seed && opts.seed_dir.is_none() && !file.exists() {
+            // Refused before the database or the master key is made, so a refused open leaves nothing behind.
+            return Err(no_seed_dir());
+        }
         // A file SQLite cannot open, set up or read is a damaged store, whatever the reason; one another program holds locked is not.
         let unusable = |what: &str| {
             let (file, what) = (file.clone(), what.to_string());
@@ -947,10 +952,7 @@ impl Store {
             // The seed directory is the opener's to name (the app's layout, DSRV-LOC-005): the store has none of its own.
             let Some(dir) = opts.seed_dir.clone() else {
                 drop(store);
-                return Err(StoreError::new(
-                    "store-seed",
-                    "a new store is seeded from the seed directory its opener names, and none was named",
-                ));
+                return Err(no_seed_dir());
             };
             let seeded = store.seed(&dir);
             let issues = match &seeded {
@@ -1800,6 +1802,14 @@ pub fn check_store(opts: &StoreOptions) -> Result<Vec<StoreProblem>, StoreError>
             path: Some(i.path),
         })
         .collect())
+}
+
+/// The refusal of a new store whose opener names no seed directory (STORE-IO-005).
+fn no_seed_dir() -> StoreError {
+    StoreError::new(
+        "store-seed",
+        "a new store is seeded from the seed directory its opener names, and none was named",
+    )
 }
 
 #[cfg(test)]

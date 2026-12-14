@@ -315,19 +315,21 @@ fn every_location_is_the_same_whatever_the_working_directory() {
     // The working directory is no input of the resolution (its signature takes none), and no source of the start path reads it.
     let got = resolve_locations(Given::default(), false, Path::new("/tmp"), &around).unwrap();
     assert!(matches!(got.layout, Layout::Installed { .. }));
-    let src = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
-    for file in [
-        "locations.rs",
-        "server.rs",
-        "start.rs",
-        "stack.rs",
-        "files.rs",
-    ] {
-        let text = std::fs::read_to_string(format!("{src}/{file}")).unwrap();
-        assert!(
-            !text.contains("current_dir()"),
-            "{file} reads the working directory"
-        );
+    let mut dirs = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                assert!(
+                    !text.contains("current_dir()"),
+                    "{} reads the working directory",
+                    path.display()
+                );
+            }
+        }
     }
 }
 
@@ -717,7 +719,17 @@ fn app_root_names_the_checkout_root_outside_a_test_run_and_is_refused_when_it_is
     std::fs::create_dir_all(&dir).unwrap();
     // Named, existing, outside a test run: the root stands and nothing else is named, so every location derives from it.
     let got = given_with_app_root(Given::default(), None, Some(dir.clone().into())).unwrap();
-    assert_eq!(got.root.as_deref(), Some(dir.as_path()));
+    assert_eq!(
+        got.root.as_deref(),
+        Some(std::fs::canonicalize(&dir).unwrap().as_path())
+    );
+    // A relative value is read once, into its canonical form, so nothing resolved later depends on the working directory.
+    let relative = given_with_app_root(Given::default(), None, os(".")).unwrap();
+    assert_eq!(
+        relative.root,
+        Some(std::fs::canonicalize(".").unwrap()),
+        "absolute"
+    );
     assert!(
         got.data_dir.is_none()
             && got.key_file.is_none()
@@ -726,6 +738,7 @@ fn app_root_names_the_checkout_root_outside_a_test_run_and_is_refused_when_it_is
     );
     let t = std::env::temp_dir();
     let located = resolve_locations(got, false, &t, &Surroundings::of_process()).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
     assert_eq!(located.seed_dir, dir.join("config"));
     let around = Surroundings::of_process();
     let home =

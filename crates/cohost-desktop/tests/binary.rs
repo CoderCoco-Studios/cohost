@@ -854,7 +854,7 @@ fn the_binary_starts_the_helper_with_the_key_on_standard_input_alone_reads_both_
         env.contains("COHOST_TEST_ENV"),
         "the helper has the dashboard's own environment"
     );
-    // Its working directory is the checkout root: the files it wrote by relative names are there.
+    // Its working directory is the data directory: the files it wrote by relative names are there.
     let e = helper_entry(w.port);
     assert_eq!(
         (e["state"].as_str(), e["pid"].as_u64()),

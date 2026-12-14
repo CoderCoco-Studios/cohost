@@ -31,7 +31,7 @@ Every program also writes its full log to `logs/<program>.log` in your data fold
 
 The full message continues `(...): looked for cohost-bus.linux-x64-gnu.node for platform ... at <path>.` and names the build that makes it.
 
-- **Cause:** the [bus](../start/glossary.md#bus) client has a small compiled part, and it has not been built on this machine (or this machine is not 64-bit Linux, the only kind it supports). The installed app carries it built. In a development checkout the installer builds it, and `mise run app` builds it again when it is missing, so this message means a program of the checkout was started some other way, or the build failed.
+- **Cause:** the [bus](../start/glossary.md#bus) client has a small compiled part, and it has not been built on this machine (or this machine is not 64-bit Linux, the only kind it supports). This happens only in a development checkout: the installer builds it, and `mise run app` builds it again when it is missing, so this message means a program of the checkout was started some other way, or the build failed.
 - **Fix:** in the checkout, run `scripts/install.sh` again and read the error its build prints. The build uses the Rust and Zig that mise installs from `mise.toml`; if `mise install` reports a problem, fix that first. See [What you need](install/prerequisites.md).
 
 ### The dashboard will not start, mentioning `CONTROL_TOKEN`

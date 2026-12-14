@@ -131,7 +131,7 @@ export function TokenForm({ kind, action, rejected, onStored, onCancel }: TokenF
         <summary>Where these are set</summary>
         <p className="help">
           <code>--host</code> (the address other machines reach the dashboard at) and <code>--advanced</code> (Redis and Postgres
-          can be restarted and stopped here) are flags of <code>mise run app</code>. The dashboard reads them once when it
+          can be restarted and stopped here) are flags of the app (of <code>mise run app</code> in a development checkout). The dashboard reads them once when it
           starts, so each is changed by restarting it with or without the flag; neither is on the Settings screen. The token is set
           from the Access panel ("Set a new control token") and takes effect at once; it locks every browser.
           This form never sets anything: it only checks a token you paste and remembers it for this page.

@@ -57,7 +57,7 @@ cohost's connection to the shared message channel (the [bus](/start/glossary#bus
 6. Runs `mise run build`, which builds the packages, the bus connection, the code and the dashboard page, then builds the desktop app in a container of its own, so no package for it lands on your PC, and this documentation for the app to serve.
 7. Prints what to do next: open a new terminal and run `mise run app`.
 
-It takes no option. It downloads no container image and no model, starts nothing and never opens the [settings store](/start/glossary#settings-store): the first `mise run app` sets cohost up in its window, as the app does on its first start. It writes no file of per-machine settings: whether the stack uses the GPU is the setting `stack.gpu`, which at its default, `auto`, follows whether Docker reports an NVIDIA runtime. It is safe to run more than once. In a checkout, Launch builds cohost's images from the checkout instead of pulling the published ones.
+It takes no option. It downloads no image of the stack and no model (only the base image of the container the app is built in), starts nothing and never opens the [settings store](/start/glossary#settings-store): the first `mise run app` sets cohost up in its window, as the app does on its first start. It writes no file of per-machine settings: whether the stack uses the GPU is the setting `stack.gpu`, which at its default, `auto`, follows whether Docker reports an NVIDIA runtime. It is safe to run more than once. In a checkout, Launch builds cohost's images from the checkout instead of pulling the published ones.
 
 ## Accounts and apps
 

@@ -91,7 +91,7 @@ pub struct StoreOptions {
     pub create_key: bool,
     /// Whether a store this call creates is seeded from the examples (STORE-IO-005); false for the new store that replaces a damaged one.
     pub seed: bool,
-    /// Where the seed examples are: `config/` under the workspace root by default.
+    /// Where the seed examples are (STORE-IO-005): the opener names it, and a new store that is to be seeded fails without it.
     pub seed_dir: Option<PathBuf>,
 }
 
@@ -944,14 +944,13 @@ impl Store {
         };
         store.load_key(opts.key_optional, opts.create_key)?;
         if created && opts.seed {
-            let dir = match &opts.seed_dir {
-                Some(d) => d.clone(),
-                None => {
-                    let cwd = std::env::current_dir().unwrap_or_default();
-                    cohost_config::paths::find_workspace_root(&cwd)
-                        .unwrap_or(cwd)
-                        .join("config")
-                }
+            // The seed directory is the opener's to name (the app's layout, DSRV-LOC-005): the store has none of its own.
+            let Some(dir) = opts.seed_dir.clone() else {
+                drop(store);
+                return Err(StoreError::new(
+                    "store-seed",
+                    "a new store is seeded from the seed directory its opener names, and none was named",
+                ));
             };
             let seeded = store.seed(&dir);
             let issues = match &seeded {

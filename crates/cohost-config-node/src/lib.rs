@@ -20,16 +20,6 @@ pub fn version() -> String {
     cohost_config::VERSION.to_string()
 }
 
-/// The nearest directory at or above `start` (default: the working directory) holding `pnpm-workspace.yaml`.
-#[napi]
-pub fn find_workspace_root(start: Option<String>) -> Option<String> {
-    let start = start.map_or_else(
-        || std::env::current_dir().unwrap_or_else(|_| PathBuf::from(".")),
-        PathBuf::from,
-    );
-    cohost_config::paths::find_workspace_root(&start).map(text)
-}
-
 /// The configuration directory of a process whose arguments after its script are `args` (CFG-DIR-001, CFG-DIR-008 to CFG-DIR-010).
 #[napi]
 pub fn config_dir(args: Vec<String>) -> Result<String> {

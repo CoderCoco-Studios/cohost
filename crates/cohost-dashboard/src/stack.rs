@@ -408,11 +408,11 @@ impl StackReader for StoreStackReader {
 
 // ------------------------------------------------------------------------------------------------------------ building the stack
 
-/// What a stack is built from: the server's root, a read of its settings store's `stack` section and the environment the programs would run in, the data
+/// What a stack is built from: the layout of the app's resources (DSRV-LOC-024), whose Compose files' directory Compose runs in, a read of its settings store's `stack` section and the environment the programs would run in, the data
 /// directory and key file the control plane opens the store from for the delivery of credentials, the `--advanced` switch, and the
 /// cells that hold the bus and the service once they exist.
 pub struct StackContext {
-    pub root: PathBuf,
+    pub layout: crate::locations::Layout,
     pub read: Read,
     pub env: BTreeMap<String, String>,
     pub data_dir: PathBuf,
@@ -475,7 +475,7 @@ where
     ComposeRuntimeOptions {
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
-            cwd: ctx.root.clone(),
+            cwd: ctx.layout.compose_dir(),
             data_dir: ctx.data_dir.clone(),
             version: env!("CARGO_PKG_VERSION").into(),
             env: ctx.env.clone(),
@@ -507,7 +507,7 @@ where
         exec: exec.clone(),
         builder: ComposeBuilder::new(ComposeBuilderOptions {
             exec: exec.clone(),
-            cwd: ctx.root.clone(),
+            cwd: ctx.layout.compose_dir(),
             data_dir: ctx.data_dir.clone(),
             version: env!("CARGO_PKG_VERSION").into(),
             env: ctx.env.clone(),
@@ -515,7 +515,7 @@ where
             observe: StoreStackReader::over(ctx.read.clone()),
             gpu: None,
         }),
-        root: ctx.root.clone(),
+        root: ctx.layout.compose_dir(),
     };
     let provision = Arc::new(ComposeProvisioner::new(ProvisionerOptions {
         data_dir: ctx.data_dir.clone(),
@@ -554,7 +554,7 @@ where
     // provisioner's listing failure.
     let checker = Arc::new(ComposeBuilder::new(ComposeBuilderOptions {
         exec: exec.clone(),
-        cwd: ctx.root.clone(),
+        cwd: ctx.layout.compose_dir(),
         data_dir: ctx.data_dir.clone(),
         version: env!("CARGO_PKG_VERSION").into(),
         env: ctx.env.clone(),

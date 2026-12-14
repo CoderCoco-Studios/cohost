@@ -290,6 +290,7 @@ pub fn deps_over(paths: &Paths, o: &Opts, valid: &Valid) -> (RecoveryDeps, PathB
         data_dir: paths.data.clone(),
         key_file: paths.key.clone(),
         ui_dir: ui_dir.clone(),
+        installed: false,
         advanced: false,
         bound_port: o.bound_port,
         links: Arc::new(UnlockLinks::new()),

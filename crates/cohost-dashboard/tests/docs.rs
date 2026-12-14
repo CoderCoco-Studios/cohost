@@ -1,7 +1,7 @@
 //! The docs site under `/cohost`. Ported from `services/dashboard/test/docs.test.ts` (DASH-SRV-DOCS-001 to -011).
 mod common;
-use cohost_dashboard::files::locate_docs_dir;
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
+use cohost_dashboard::locations::Layout;
 use cohost_dashboard::routes;
 use common::*;
 use std::path::{Path, PathBuf};
@@ -98,20 +98,29 @@ async fn doc(f: &Fixture, path: &str) -> Resp {
 
 // @spec DASH-SRV-DOCS-001
 #[test]
-fn the_docs_directory_is_found_under_the_workspace_root_or_the_working_directory_when_there_is_none()
- {
-    let t = tempfile::tempdir().unwrap();
-    let root = t.path().canonicalize().unwrap();
-    // No pnpm-workspace.yaml above it: the working directory stands in.
-    assert_eq!(locate_docs_dir(&root), root.join("docs/.vitepress/dist"));
-    std::fs::write(root.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
-    std::fs::create_dir_all(root.join("crates/x")).unwrap();
+fn the_docs_directory_is_the_layouts_and_never_one_found_from_the_working_directory() {
+    let checkout = Layout::Checkout {
+        root: PathBuf::from("/src/cohost"),
+    };
     assert_eq!(
-        locate_docs_dir(&root.join("crates/x")),
-        root.join("docs/.vitepress/dist")
+        checkout.docs_dir(),
+        PathBuf::from("/src/cohost/docs/.vitepress/dist")
     );
-    let here = std::env::current_dir().unwrap();
-    assert!(locate_docs_dir(&here).ends_with("docs/.vitepress/dist"));
+    let installed = Layout::Installed {
+        resources: PathBuf::from("/opt/cohost/usr/lib/cohost"),
+        bin_dir: PathBuf::from("/opt/cohost/usr/bin"),
+    };
+    assert_eq!(
+        installed.docs_dir(),
+        PathBuf::from("/opt/cohost/usr/lib/cohost/docs")
+    );
+    // The working directory plays no part: no function of the files module finds a docs directory.
+    let files =
+        std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/files.rs")).unwrap();
+    assert!(
+        !files.contains("current_dir"),
+        "files.rs reads the working directory"
+    );
 }
 
 // @spec DASH-SRV-DOCS-001

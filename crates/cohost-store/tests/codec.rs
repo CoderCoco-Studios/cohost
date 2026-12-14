@@ -427,9 +427,7 @@ fn the_examples_in_the_repository_validate_as_a_seed() {
     let e = env();
     let mut o = e.opts();
     o.seed = true;
-    let root =
-        cohost_config::paths::find_workspace_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
-            .unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     o.seed_dir = Some(root.join("config"));
     let s = Store::open(&o).unwrap();
     let c: Value = s.config().unwrap();

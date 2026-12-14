@@ -11,7 +11,7 @@ export { ollamaModels, type OllamaModels } from "./models.js";
 export * from "./editor.js";
 export * from "./presentation.js";
 export * from "./egress.js";
-export { findWorkspaceRoot, configDir, dataDir } from "./paths.js";
+export { configDir, dataDir } from "./paths.js";
 export {
   createLogger, configLogger, loggingSettings, setLoggingSource, redact, resetLoggingForTest, type Logger, type CreateLoggerOptions, type TerminalOut, type LoggingSource,
 } from "./logging.js";

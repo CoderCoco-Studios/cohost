@@ -101,8 +101,8 @@ async fn up_with(bus: Arc<FakeBus>, host: Option<&str>, queue_cap: Option<usize>
             lan_host: Some("127.0.0.1".into()),
             timeouts: Timeouts::default(),
             log: Log::Off,
-            ui_dir: None,
-            docs_dir: None,
+            ui_dir: Some(w.data.join("no-ui")),
+            docs_dir: Some(w.data.join("no-docs")),
             out,
             feed: FeedConfig {
                 bus: Some(bus.clone() as Arc<dyn BusPort>),

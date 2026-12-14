@@ -1606,8 +1606,8 @@ async fn server(stack: Option<Script>) -> Up {
             lan_host: Some("127.0.0.1".into()),
             timeouts: Timeouts::default(),
             log: Log::Off,
-            ui_dir: None,
-            docs_dir: None,
+            ui_dir: Some(w.data.join("no-ui")),
+            docs_dir: Some(w.data.join("no-docs")),
             out: Arc::new(common::Capture::default()),
             feed: FeedConfig {
                 bus: Some(FakeBus::new() as Arc<dyn BusPort>),
@@ -1673,8 +1673,8 @@ async fn the_stack_the_binary_names_is_refused_in_a_process_that_is_not_armed_an
         lan_host: Some("127.0.0.1".into()),
         timeouts: Timeouts::default(),
         log: Log::Off,
-        ui_dir: None,
-        docs_dir: None,
+        ui_dir: Some(w.data.join("no-ui")),
+        docs_dir: Some(w.data.join("no-docs")),
         out: Arc::new(common::Capture::default()),
         feed: FeedConfig {
             bus: Some(FakeBus::new() as Arc<dyn BusPort>),

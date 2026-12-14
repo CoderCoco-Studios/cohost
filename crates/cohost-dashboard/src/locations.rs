@@ -7,6 +7,89 @@ use std::ffi::OsString;
 use std::path::{Component, Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// Where the app's read-only resources are: beside an installed executable, or in a checkout (DSRV-LOC-003, DSRV-LOC-024).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Layout {
+    /// An installed app: the resources folder found from the executable (DSRV-LOC-023), and the directory the executable is in.
+    Installed {
+        resources: PathBuf,
+        bin_dir: PathBuf,
+    },
+    /// A checkout the caller names, `COHOST_APP_ROOT` for the app (DESK-PROC-022), or the temporary root of a test run.
+    Checkout { root: PathBuf },
+}
+
+/// The desktop audio helper's file name, beside an installed executable.
+pub const HELPER_NAME: &str = "cohost-desktop-audio";
+
+impl Layout {
+    fn under(&self, installed: &str, checkout: &str) -> PathBuf {
+        match self {
+            Layout::Installed { resources, .. } => resources.join(installed),
+            Layout::Checkout { root } => root.join(checkout),
+        }
+    }
+    /// The built UI.
+    pub fn ui_dir(&self) -> PathBuf {
+        self.under("ui", "services/dashboard/dist-ui")
+    }
+    /// The built docs site.
+    pub fn docs_dir(&self) -> PathBuf {
+        self.under("docs", "docs/.vitepress/dist")
+    }
+    /// The examples a new settings store is seeded from.
+    pub fn seed_dir(&self) -> PathBuf {
+        self.under("seed", "config")
+    }
+    /// The directory of the Compose files.
+    pub fn compose_dir(&self) -> PathBuf {
+        self.under("compose", "")
+    }
+    /// The directory of the container files of the engines built locally.
+    pub fn docker_dir(&self) -> PathBuf {
+        self.under("docker", "docker")
+    }
+    /// The desktop audio helper's program.
+    pub fn helper(&self) -> PathBuf {
+        match self {
+            Layout::Installed { bin_dir, .. } => bin_dir.join(HELPER_NAME),
+            Layout::Checkout { root } => root.join(HELPER_PROGRAM),
+        }
+    }
+    /// The checkout root, in the checkout layout.
+    pub fn checkout(&self) -> Option<&Path> {
+        match self {
+            Layout::Checkout { root } => Some(root),
+            Layout::Installed { .. } => None,
+        }
+    }
+}
+
+/// The installed layout of the executable `exe` (DSRV-LOC-023): symbolic links followed, the resources folder is `../lib/cohost` from
+/// the executable's directory, and it must be a directory; `Err` names the folder otherwise. The working directory plays no part.
+// @spec DSRV-LOC-023, DSRV-LOC-025
+pub fn installed_layout(exe: &Path) -> Result<Layout, String> {
+    let exe = std::fs::canonicalize(exe).map_err(|e| {
+        format!(
+            "the running program {} cannot be resolved: {e}",
+            exe.display()
+        )
+    })?;
+    let bin_dir = exe
+        .parent()
+        .ok_or_else(|| format!("the running program {} has no directory", exe.display()))?
+        .to_path_buf();
+    let folder = bin_dir.join("../lib/cohost");
+    let resources = std::fs::canonicalize(&folder).unwrap_or(folder);
+    if !resources.is_dir() {
+        return Err(format!(
+            "the app's resources folder {} is not a directory: the app is not installed whole; install it again",
+            resources.display()
+        ));
+    }
+    Ok(Layout::Installed { resources, bin_dir })
+}
+
 static ARMED: AtomicBool = AtomicBool::new(false);
 
 /// Arms the process: from now on the start path may resolve a default location and build the real Docker executor, subject to the rules
@@ -35,6 +118,8 @@ pub struct Surroundings {
     pub checkout: Option<PathBuf>,
     /// The directory of the default master key file (`~/.config/cohost` under the home directory of the user database).
     pub key_dir: Option<PathBuf>,
+    /// The running executable, which the installed layout's resources are found from (DSRV-LOC-023).
+    pub exe: Option<PathBuf>,
     /// The main checkout of the repository: the one that holds the real data directory, which differs from `checkout` when the program
     /// was built in a worktree.
     pub main_checkout: Option<PathBuf>,
@@ -51,6 +136,7 @@ impl Surroundings {
             key_dir: home.as_ref().map(|h| h.join(".config").join("cohost")),
             main_checkout: checkout.as_deref().and_then(main_checkout_of),
             home_env: std::env::var("HOME").ok(),
+            exe: std::env::current_exe().ok(),
             xdg_data_home: std::env::var("XDG_DATA_HOME").ok(),
             home,
             checkout,
@@ -121,7 +207,7 @@ pub fn unnamed_location(
         return Ok(());
     }
     if root.is_none() {
-        return Err("workspace root");
+        return Err("checkout root");
     }
     if data_dir.is_none() {
         return Err("data directory");
@@ -135,7 +221,7 @@ pub fn unnamed_location(
 /// The locations a caller names; every one that is absent is a default outside a test run and a refusal inside one.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Given {
-    /// The workspace root: the projections and the lifecycle lock's `data/` are under it.
+    /// The checkout root: named, the start uses the checkout layout; absent, the installed one (DSRV-LOC-003).
     pub root: Option<PathBuf>,
     /// The settings store's data directory.
     pub data_dir: Option<PathBuf>,
@@ -150,7 +236,8 @@ pub struct Given {
 /// The locations the start path works on.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Locations {
-    pub root: PathBuf,
+    /// Where the read-only resources are (DSRV-LOC-024).
+    pub layout: Layout,
     pub data_dir: PathBuf,
     /// `None` is the settings store's own default key file (outside a test run only).
     pub key_file: Option<PathBuf>,
@@ -192,7 +279,7 @@ pub fn given_from_process_env() -> Given {
     )
 }
 
-/// `given` with the workspace root the caller names in `COHOST_APP_ROOT` (`app_root`): outside a test run (`test_env` unset or empty)
+/// `given` with the checkout root the caller names in `COHOST_APP_ROOT` (`app_root`): outside a test run (`test_env` unset or empty)
 /// a value that is set and not empty must name an existing directory, which becomes the root (DSRV-LOC-003), every other location
 /// deriving from it; a value that does not is refused with a message naming the variable (DESK-PROC-023). A test run and an unset or
 /// empty value leave `given` as it is (DESK-PROC-022).
@@ -334,24 +421,24 @@ pub(crate) fn resolved_under_temp(path: &Path, temp: &Path) -> Result<PathBuf, S
     under_temp(path, temp)
 }
 
-/// Where the desktop audio helper's program is, relative to the workspace root (DSRV-HLP-002): what the build tasks build.
+/// Where the desktop audio helper's program is, relative to the checkout root (DSRV-HLP-002): what the build tasks build.
 pub const HELPER_PROGRAM: &str = "target/release/cohost-desktop-audio";
 
-/// The desktop audio helper's program (DSRV-HLP-002): outside a test run the one named, or `HELPER_PROGRAM` under the workspace root
-/// `root`; in a test run no default is resolved, and a named program is refused unless it lies under the system temporary directory
+/// The desktop audio helper's program (DSRV-HLP-002): outside a test run the one named, or the helper of the layout `layout`
+/// (DSRV-LOC-024); in a test run no default is resolved, and a named program is refused unless it lies under the system temporary directory
 /// `temp`, as DSRV-LOC-002 states for the other locations. Whether the file exists is not judged here: a program that is not built
 /// is the helper's `unavailable` state, not a refusal.
 // @spec DSRV-HLP-002
 pub fn helper_program(
     named: Option<&Path>,
     test_run: bool,
-    root: &Path,
+    layout: &Layout,
     temp: &Path,
     around: &Surroundings,
 ) -> Result<Option<PathBuf>, String> {
     if !test_run {
         return Ok(Some(
-            named.map_or_else(|| root.join(HELPER_PROGRAM), Path::to_path_buf),
+            named.map_or_else(|| layout.helper(), Path::to_path_buf),
         ));
     }
     let Some(named) = named else {
@@ -449,7 +536,7 @@ pub fn unnamed_bus(test_run: bool, bus_named: bool, url_named: bool) -> Result<(
 
 /// The per-user data folder outside a test run (DSRV-RTE-030): from `XDG_DATA_HOME`, else `HOME`, else the user database's home
 /// directory (config CFG-DIR-007), whatever the test environment says, and never from the working directory.
-fn per_user_data_dir(around: &Surroundings, cwd: &Path) -> Result<PathBuf, String> {
+fn per_user_data_dir(around: &Surroundings) -> Result<PathBuf, String> {
     let home =
         cohost_config::paths::home_dir_of(around.home_env.as_deref(), || around.home.clone());
     cohost_config::paths::data_dir_in(
@@ -457,40 +544,41 @@ fn per_user_data_dir(around: &Surroundings, cwd: &Path) -> Result<PathBuf, Strin
         None,
         around.xdg_data_home.as_deref(),
         home.as_deref(),
-        cwd,
+        // Read only for a test environment's folder, which this is not.
+        Path::new("/"),
     )
     .map_err(|e| e.message)
 }
 
-/// The locations of a start: in a test run every one named and under `temp`, outside one the Node server's defaults (DSRV-LOC-001 to
-/// -003, -005). The refusal says which location and why, and nothing has been opened, created, locked or bound.
+/// The locations of a start: in a test run every one named and under `temp`, in the checkout layout of the named root; outside one
+/// the layout's (the checkout the caller names, else the installed app's, DSRV-LOC-003) with the per-user data folder. The refusal
+/// says which location and why, and nothing has been opened, created, locked or bound. The working directory is not an input: no
+/// location depends on it (DSRV-LOC-025).
 // @spec DSRV-LOC-001, DSRV-LOC-002, DSRV-LOC-003, DSRV-LOC-005, DSRV-LOC-008, DSRV-LOC-016, DSRV-LOC-017, DSRV-LOC-018, DSRV-LOC-019, DSRV-LOC-020
-// @spec DSRV-RTE-030
+// @spec DSRV-RTE-030, DSRV-LOC-024, DSRV-LOC-025
 pub fn resolve_locations(
     given: Given,
     test_run: bool,
     temp: &Path,
-    cwd: &Path,
     around: &Surroundings,
 ) -> Result<Locations, String> {
     if !test_run {
-        let root = given.root.unwrap_or_else(|| {
-            cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
-        });
+        let layout = match given.root {
+            Some(root) => Layout::Checkout { root },
+            None => installed_layout(around.exe.as_deref().ok_or(
+                "the running program cannot be told, so the app's resources folder cannot be found",
+            )?)?,
+        };
         return Ok(Locations {
             data_dir: match given.data_dir {
                 Some(d) => d,
-                None => per_user_data_dir(around, cwd)?,
+                None => per_user_data_dir(around)?,
             },
             key_file: given.key_file,
-            ui_dir: given
-                .ui_dir
-                .unwrap_or_else(|| root.join("services/dashboard/dist-ui")),
-            docs_dir: given
-                .docs_dir
-                .unwrap_or_else(|| root.join("docs/.vitepress/dist")),
-            seed_dir: root.join("config"),
-            root,
+            ui_dir: given.ui_dir.unwrap_or_else(|| layout.ui_dir()),
+            docs_dir: given.docs_dir.unwrap_or_else(|| layout.docs_dir()),
+            seed_dir: layout.seed_dir(),
+            layout,
         });
     }
     let named = |what: &str, v: Option<PathBuf>| {
@@ -501,14 +589,14 @@ pub fn resolve_locations(
             )
         })
     };
-    let root = named("workspace root", given.root)?;
+    let root = named("checkout root", given.root)?;
     let data_dir = named("data directory", given.data_dir)?;
     let key_file = named("key file", given.key_file)?;
     let ui_dir = named("UI directory", given.ui_dir)?;
     let docs_dir = named("docs directory", given.docs_dir)?;
     let temp = canonical_temp(temp, around)?;
     for (what, path) in [
-        ("workspace root", &root),
+        ("checkout root", &root),
         ("data directory", &data_dir),
         ("key file", &key_file),
         ("UI directory", &ui_dir),
@@ -523,9 +611,10 @@ pub fn resolve_locations(
         let resolved = under_temp(path, &temp).map_err(refused)?;
         refuse_real_default(&resolved, around).map_err(refused)?;
     }
+    let layout = Layout::Checkout { root };
     Ok(Locations {
-        seed_dir: root.join("config"),
-        root,
+        seed_dir: layout.seed_dir(),
+        layout,
         data_dir,
         key_file: Some(key_file),
         ui_dir,

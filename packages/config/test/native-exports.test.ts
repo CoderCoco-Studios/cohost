@@ -13,6 +13,7 @@ const DROPPED: Record<string, Record<string, string>> = {
   config: {
     schemaAt: "answered a zod schema, and the settings schema is the crate's (CORE-SCH-001)",
     settableSchema: "answered a zod schema, and the settings schema is the crate's (CORE-SCH-001)",
+    findWorkspaceRoot: "walked up to a pnpm-workspace.yaml; no location depends on a workspace root (config CFG-DIR-011)",
     unknownKeys: "compared a raw tree with a zod-parsed one; the crate reads unknown keys against its schema, exported as unknownConfigKeys (CORE-SCH-007)",
   },
   store: {

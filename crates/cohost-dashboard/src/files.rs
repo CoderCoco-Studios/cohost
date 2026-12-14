@@ -30,13 +30,21 @@ const IMMUTABLE: &str = "public, max-age=31536000, immutable";
 const HTML: &str = "text/html; charset=utf-8";
 const PLAIN: &str = "text/plain; charset=utf-8";
 
-/// The page `GET /` answers while the bundle is missing: loads nothing, names the command that builds it.
+/// The page `GET /` answers in a checkout while the bundle is missing: loads nothing, names the command that builds it.
 const UI_NOT_BUILT: &str = r##"<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dashboard not built</title>
 <style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}code{background:#8882;padding:.1em .3em;border-radius:4px}</style></head>
 <body><h1>Dashboard not built</h1>
 <p>The dashboard's web page has not been built yet. Run <code>mise run build</code> in the repository, then reload this page.</p>
 <p><code>mise run app</code> builds it each time it starts.</p></body></html>
+"##;
+
+/// The page `GET /` answers in an installed app while the bundle is missing: loads nothing, says the install is incomplete.
+const UI_NOT_INSTALLED: &str = r##"<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Dashboard not built</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:40rem;margin:4rem auto;padding:0 1rem}</style></head>
+<body><h1>Dashboard not built</h1>
+<p>The app's files are incomplete: its dashboard page is missing. Install the release again, then start the app.</p></body></html>
 "##;
 
 /// The docs site's page while it is not built: loads nothing, names the command that builds it.
@@ -47,22 +55,6 @@ const DOCS_NOT_BUILT: &str = r##"<!doctype html>
 <p>The docs site has not been built yet. Run <code>mise run docs:build</code> in the repository, then reload this page.</p>
 <p><code>mise run app</code> builds them when it starts.</p></body></html>
 "##;
-
-fn workspace_or(cwd: &Path) -> PathBuf {
-    cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
-}
-
-/// The built UI: `services/dashboard/dist-ui` under the workspace root of `cwd`, or under `cwd` when there is none.
-// @spec DASH-SRV-BUILD-001
-pub fn locate_ui_dir(cwd: &Path) -> PathBuf {
-    workspace_or(cwd).join("services/dashboard/dist-ui")
-}
-
-/// The docs directory: `docs/.vitepress/dist` under the workspace root of `cwd`, or under `cwd` when there is none.
-// @spec DASH-SRV-DOCS-001
-pub fn locate_docs_dir(cwd: &Path) -> PathBuf {
-    workspace_or(cwd).join("docs/.vitepress/dist")
-}
 
 // ------------------------------------------------------------------------------------------------------------------ paths
 
@@ -271,6 +263,7 @@ fn escape_html(s: &str) -> String {
 // @spec DASH-SRV-HTTP-001, DASH-SRV-BUILD-003, DASH-SRV-BUILD-004, DASH-SRV-BUILD-005
 pub fn handle_ui(
     dir: &Path,
+    installed: bool,
     cohost_name: &str,
     method: &Method,
     headers: &HeaderMap,
@@ -284,7 +277,12 @@ pub fn handle_ui(
         }
         let index = root.join("index.html");
         if !is_file(&index) {
-            return Some(not_built(false, UI_NOT_BUILT));
+            let page = if installed {
+                UI_NOT_INSTALLED
+            } else {
+                UI_NOT_BUILT
+            };
+            return Some(not_built(false, page));
         }
         let page = match std::fs::read(&index) {
             // Read as UTF-8 text the way the Node server reads it: a byte that is not UTF-8 becomes U+FFFD.

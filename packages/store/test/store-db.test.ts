@@ -87,6 +87,18 @@ test("a seed that does not validate refuses the store and leaves no store file",
   assert.equal(existsSync(storeFile(sb.data)), false);
 });
 
+// @spec STORE-IO-005
+test("a new store whose opener names no seed directory is refused and leaves no store file; an existing store opens without one", async () => {
+  const sb = sandbox();
+  const e = await rejection(sb.open({ seedDir: undefined }));
+  assert.equal(e.kind, "store-seed");
+  assert.match(e.message, /seed directory/);
+  assert.equal(existsSync(storeFile(sb.data)), false);
+  (await sb.open()).close();
+  const again = await sb.open({ seedDir: undefined });
+  try { assert.ok(again.config()); } finally { again.close(); }
+});
+
 // @spec STORE-DB-009
 test("a first open that fails on the master key leaves no store file, so the next open creates and seeds the store", async () => {
   const sb = sandbox();

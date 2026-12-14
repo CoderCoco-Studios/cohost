@@ -127,7 +127,7 @@ type MakeRunner =
 /// The host helpers a server is given (DSRV-HLP-001): where the desktop audio helper's program is and the runner that starts it.
 #[derive(Clone)]
 pub struct HelpersConfig {
-    /// The helper's program; `target/release/cohost-desktop-audio` under the workspace root when absent, and none in a test run
+    /// The helper's program; the layout's helper (DSRV-LOC-024) when absent, and none in a test run
     /// (DSRV-HLP-002).
     pub program: Option<PathBuf>,
     /// How long a Stop waits after SIGTERM; 30 s when absent.

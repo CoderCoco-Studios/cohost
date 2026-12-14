@@ -244,7 +244,7 @@ pub async fn send_whole(
     s
 }
 
-/// `build_app` with the workspace root named, which must be inside the system's temporary directory.
+/// `build_app` with the checkout root named, which must be inside the system's temporary directory.
 pub fn build_app_in(
     store: Arc<Mutex<Store>>,
     root: std::path::PathBuf,
@@ -266,6 +266,7 @@ pub fn build_app_in(
         gate: Gate::new(store.clone(), owner_key()),
         links: UnlockLinks::new(),
         ui_dir,
+        installed: false,
         docs_dir,
         cohost_name: "Coco".into(),
         store,

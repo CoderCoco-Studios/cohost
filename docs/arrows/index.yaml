@@ -603,8 +603,8 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "91 specs: 83 [x], 7 [ ], 1 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007), and the content security policy, which does not reach a page served from the dashboard's own origin (DESK-WV-003). Deferred: DESK-BLD-008, build output under build/."
-    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DESK-PROC, DESK-BLD specs and code follow in the same stack."
+    next: "91 specs: 86 [x], 4 [ ], 1 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented: `app:bundle` and `app:bundle:check` build and check the installed AppImage. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007), and the content security policy, which does not reach a page served from the dashboard's own origin (DESK-WV-003). Deferred: DESK-BLD-008, build output under build/."
+    drift: null
 
   settings-store:
     status: MAPPED

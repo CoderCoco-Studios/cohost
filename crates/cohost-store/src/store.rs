@@ -34,6 +34,13 @@ pub use crate::recovery::{
 /// The newest schema version this build knows (STORE-DB-007).
 pub const SCHEMA_VERSION: i64 = 1;
 
+/// One step of the store's schema: it takes the tables of one version to the next, inside the migration's transaction.
+pub type Migration = fn(&Connection) -> Result<(), StoreError>;
+
+/// The store's migrations, oldest first: `MIGRATIONS[i]` takes schema version `i + 1` to `i + 2`, so there are
+/// `SCHEMA_VERSION - 1` of them (STORE-DB-007).
+pub const MIGRATIONS: &[Migration] = &[];
+
 /// The tables of the LLD § Tables (STORE-DB-005).
 const SCHEMA_SQL: &str = "
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL) STRICT;
@@ -933,7 +940,7 @@ impl Store {
         created: bool,
         warn: &dyn Fn(&str),
     ) -> Result<Store, StoreError> {
-        check_shape(&db, &file)?;
+        let version = check_shape(&db, &file)?;
         warn_loose_modes(&file, warn);
         let store_id = meta_get(db.conn(), "store_id")?.unwrap_or_default();
         let mut store = Store {
@@ -947,6 +954,9 @@ impl Store {
             key_problem: None,
             session: None,
         };
+        if version < SCHEMA_VERSION {
+            store.migrate(version, &MIGRATIONS[(version - 1) as usize..])?;
+        }
         store.load_key(opts.key_optional, opts.create_key)?;
         if created && opts.seed {
             // The seed directory is the opener's to name (the app's layout, DSRV-LOC-005): the store has none of its own.
@@ -1062,6 +1072,35 @@ impl Store {
     /// `meta.revision`: incremented by every committed write (STORE-DB-006); the settings editor's etag.
     pub fn revision(&self) -> Result<i64, StoreError> {
         revision_of(self.db.conn())
+    }
+
+    /// Takes the store from schema version `from` through each of `migrations`: a backup first (STORE-DB-008), then every step
+    /// and the new `meta.schema_version` in one transaction. A step that fails rolls the whole transaction back, so the file is
+    /// as it was, and the store is refused as damaged (STORE-DB-007). No steps is no backup and no change.
+    // @spec STORE-DB-007
+    pub fn migrate(&mut self, from: i64, migrations: &[Migration]) -> Result<(), StoreError> {
+        if migrations.is_empty() {
+            return Ok(());
+        }
+        self.backup(None)?;
+        let file = self.file.clone();
+        let to = from + migrations.len() as i64;
+        self.immediate(|c| {
+            for (step, m) in (from..).zip(migrations) {
+                m(c).map_err(|e| {
+                    StoreError::new(
+                        "damaged",
+                        format!(
+                            "the settings store {} could not be migrated from schema version {step} to {}: {}; it was left as it was",
+                            file.display(),
+                            step + 1,
+                            e.message
+                        ),
+                    )
+                })?;
+            }
+            meta_set(c, "schema_version", &to.to_string())
+        })
     }
 
     /// Runs `f` in one `BEGIN IMMEDIATE` transaction, naming the store when another program holds the lock (STORE-SET-004).

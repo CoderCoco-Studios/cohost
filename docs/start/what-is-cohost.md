@@ -32,6 +32,7 @@ Hello. I am the sidekick. You may call me "the co-host", or just "hey you". I wi
 ## What you need
 
 - A Linux PC, or a Windows PC with [WSL2](glossary.md#wsl2) (a real Linux inside Windows). Ubuntu and Debian are the tested systems.
+- [Docker](glossary.md#docker) on that PC, which runs cohost's parts. cohost itself is one app you download; there is no code to build.
 - Optionally an NVIDIA graphics card ([GPU](glossary.md#gpu)). Without one everything still works, only more slowly.
 - Whichever accounts and apps you want it on: a Twitch channel, a Discord server, OBS, an avatar app. None of them is needed to try it.
 

@@ -43,7 +43,7 @@ An isolation override is one entry in `COHOST_ISOLATION`, a JSON object in the e
 
 The dialog's mode chooses where the service reads from: **Fresh** resets the service's [consumer groups](/start/glossary#consumer-group) so it ignores [events](/start/glossary#event) published while it was away; **Resume** keeps its place. Application services default to `fresh`, except `memory`, which resumes.
 
-**From its task.** Run the service on the host with its `dev:<service>` task, which builds what changed and starts the service's built `dist/index.js` through the unit runner: it writes the unit's projection from the settings store, found from the workspace root whatever the directory, and passes the unit's credentials on a pipe. It reads the settings as stored, so choose a stand-in by setting the real setting on the Settings screen (`llm.provider` to `mock`, say), and reset it afterwards:
+**From its task.** Run the service on the host with its `dev:<service>` task, which builds what changed and starts the service's built `dist/index.js` through the unit runner: it writes the unit's projection from the settings store, found in the data folder whatever the directory, and passes the unit's credentials on a pipe. It reads the settings as stored, so choose a stand-in by setting the real setting on the Settings screen (`llm.provider` to `mock`, say), and reset it afterwards:
 
 ```bash
 mise run dev:salience
@@ -52,7 +52,7 @@ mise run dev:cortex
 
 A setting changed this way is the stored setting, so every service started afterwards uses it too, a Launch included, until you change it back. The dashboard's **Isolated** switch is the way to give one service a stand-in while the stored settings stay as they are.
 
-`mise watch --restart dev:salience` does the same and rebuilds and restarts the service on every saved change. Its log prints in the terminal as readable lines and goes in full to `data/logs/<service>.log`. Set `logging.level` to `debug` for more output; stop with ctrl-c.
+`mise watch --restart dev:salience` does the same and rebuilds and restarts the service on every saved change. Its log prints in the terminal as readable lines and goes in full to `logs/<service>.log` in the data folder. Set `logging.level` to `debug` for more output; stop with ctrl-c.
 
 ## Scripting the mock's replies
 

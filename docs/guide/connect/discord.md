@@ -90,7 +90,7 @@ Listening is a list of [audio sources](../../start/glossary.md#audio-source) in 
 ## If it didn't
 
 - **`discord` shows as an `Off` row.** Its reason names what is missing: `connections.discord.enabled` is off, the credential `connections.discord.token` is not set, or the server or voice channel is empty. Fill it in (steps 5 to 7) and press Launch.
-- **`discord` stays unhealthy after a reboot, its log saying `waiting for credentials`.** [Docker](../../start/glossary.md#docker) restarted the [container](../../start/glossary.md#container), but only cohost hands it the token, when it starts and while it runs. Start cohost with `mise run app`; see [after a reboot](../operate/settings.md#after-a-reboot).
+- **`discord` stays unhealthy after a reboot, its log saying `waiting for credentials`.** [Docker](../../start/glossary.md#docker) restarted the [container](../../start/glossary.md#container), but only cohost hands it the token, when it starts and while it runs. Start cohost; see [after a reboot](../operate/settings.md#after-a-reboot).
 - **It joins but nothing is heard.** Check you turned on the **Server Members** intent, that the bot has **Connect** and **Speak** in that channel, and that the guild and channel IDs are the right ones.
 - **It hears you but never speaks.** Check that `mouth` is running and that `mouth.outputs.discord.enabled` is `true`.
 - **Voice quality or joining problems.** The Discord voice path depends on native audio libraries that have not yet been run against a real Discord server. If it fails to join, read the **Why** of the `connector-discord` row on the Services screen, then the connector's log ([Reading a container's log](../../advanced/dev-setup.md#reading-a-container-s-log)), and open an issue.

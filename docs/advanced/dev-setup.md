@@ -9,7 +9,7 @@ verified: a86e930
 
 This page gets a checkout to the point where you can change a service and watch it run. You will install the toolchains, build the workspace, start the infrastructure in [containers](../start/glossary.md#container), and run the TypeScript services on your host, rebuilt and restarted on every saved change.
 
-If you only want to run the co-host, you do not need this page: the [simple track](../guide/install/prerequisites.md) installs everything with one script.
+If you only want to run the co-host, you do not need this page: the [simple track](../guide/install/prerequisites.md) downloads the app, one AppImage, and runs it with no checkout and no toolchain.
 
 ## What you need
 
@@ -31,7 +31,9 @@ mise run doctor
 
 Linux x64 is the only native target: the bus addon is built for `linux-x64-gnu`, and importing `@cohost/bus` on anything else fails with an error that names the platform it looked for. On a Windows PC, work inside [WSL2](../start/glossary.md#wsl2).
 
-`scripts/install.sh` installs mise and the system prerequisites on Ubuntu and Debian, then builds cohost and its app. See [Install for real](../guide/install/real-install.md).
+`scripts/install.sh` sets up a development checkout: it installs mise and the system prerequisites on Ubuntu and Debian, then builds cohost and its app ([What the installer does](../guide/install/prerequisites.md#what-the-installer-does) lists its steps).
+
+In a checkout, `mise run app` runs the same app as the installed AppImage over the checkout's files: the dashboard UI, the docs, the seed of a new store, the Compose files and the desktop audio helper all come from the checkout. Its Launch and Rebuild build cohost's service images from the working tree under local `:dev` names, through the development overlay `docker-compose.build.yml`, where the installed app pulls the published images. The data folder is the same per-user folder as the installed app's.
 
 ## The workspace
 
@@ -52,10 +54,12 @@ cohost is a pnpm workspace (`pnpm-workspace.yaml` lists `packages/*` and `servic
 | `crates/cohost-control` | The control plane: the service manifest (`src/manifest.rs`), the [Compose](../start/glossary.md#docker-compose) runtime, the stack controller and the health tracker |
 | `crates/cohost-dashboard`, `crates/cohost-desktop`, `crates/cohost-desktop-audio` | The dashboard server, the desktop app that runs it, and the desktop audio helper |
 | `config/` | `config.example.yaml`, `personality.example.md`, `expressions.example.yaml`: the seed of a new settings store and the documentation of every setting. Editing them changes nothing for a store that exists |
-| `data/` | Git-ignored: the settings store (`data/store/`), the projections (`data/projections/`), the logs and what services keep across restarts |
+| `docker-compose.yml`, `docker-compose.gpu.yml`, `docker-compose.build.yml` | The stack's Compose file, its GPU overlay and the development overlay that builds the images from the checkout. The app copies them to `runtime/checkout/` in the data folder and runs every Compose command there |
 | `scripts/` | The installer, the programs behind the developer tasks in `scripts/dev/` and the checks CI runs |
 | `examples/` | Runnable examples, such as the hook server in `examples/modules/`, each run through an `example:*` task |
 | `mise.toml` | The toolchains and every task |
+
+The checkout holds no data. The settings store (`store/`), the projections (`projections/`), the logs (`logs/`) and what services keep across restarts are in the per-user data folder, `~/.local/share/cohost` (`cohost` under `XDG_DATA_HOME` when that is set), as for the installed app; [Environment and ports](reference/env.md) describes it.
 
 ## Build
 
@@ -83,7 +87,7 @@ The infrastructure runs in containers; the services run on your host and are reb
 
 2. The app's setup has created the settings store and set the control token.
 
-   cohost reads no setting from a `.env` file or the environment. Every setting, the personality, the emotion map and every credential live in the [settings store](../start/glossary.md#settings-store), one SQLite file at `data/store/cohost.db` under the workspace root. The first program that opens it creates it, seeded from the committed `config/*.example.*` files, and creates the master key at `~/.config/cohost/master.key` (outside the checkout). The master key's text is the recovery key, the only way to recover the stored credentials if the key file is lost: the app's setup screen shows it, so save it in your password manager. The same screen sets the control token, shows a generated one once, and keeps only its verifier in the store; the unit runner does not start a service without one.
+   cohost reads no setting from a `.env` file or the environment. Every setting, the personality, the emotion map and every credential live in the [settings store](../start/glossary.md#settings-store), one SQLite file at `store/cohost.db` in the data folder. The first program that opens it creates it, seeded from the committed `config/*.example.*` files, and creates the master key at `~/.config/cohost/master.key` (outside the data folder). The master key's text is the recovery key, the only way to recover the stored credentials if the key file is lost: the app's setup screen shows it, so save it in your password manager. The same screen sets the control token, shows a generated one once, and keeps only its verifier in the store; the unit runner does not start a service without one.
 
    Change a setting on the dashboard's Settings screen; a credential has a masked field there. The [Configuration](reference/config.md) page lists every setting.
 
@@ -93,9 +97,9 @@ The infrastructure runs in containers; the services run on your host and are reb
    mise run dev
    ```
 
-   This is one `mise watch --restart` over every `dev:<service>` task. Each runs its service through the unit runner (`packages/control/dist/run-unit.js`), which opens the settings store, writes the unit's projection (`data/projections/<unit>/settings.json`: the sections and documents the unit declares, no credential), starts the service's built `dist/index.js` with `--config-dir` naming that projection's folder, and hands it its credentials on a pipe (`COHOST_CREDENTIALS_FD`), so a host-run service reads what its container would and never opens the store itself. A saved change under a service's `src/` or any package's `src/` rebuilds what changed (`build:ts`, and `build:native` after a Rust change) and restarts the services.
+   This is one `mise watch --restart` over every `dev:<service>` task. Each runs its service through the unit runner (`packages/control/dist/run-unit.js`), which opens the settings store, writes the unit's projection (`projections/<unit>/settings.json` in the data folder: the sections and documents the unit declares, no credential), starts the service's built `dist/index.js` with `--config-dir` naming that projection's folder, and hands it its credentials on a pipe (`COHOST_CREDENTIALS_FD`), so a host-run service reads what its container would and never opens the store itself. A saved change under a service's `src/` or any package's `src/` rebuilds what changed (`build:ts`, and `build:native` after a Rust change) and restarts the services.
 
-   mise puts each task's name in front of its lines, so a log line reads `[dev:chat] 14:03:22.519 INFO  chat: joined channel channel=cocostream`, and the indented lines below an entry (the rest of a long message, an error's stack) carry the same prefix. Each service also writes its full log, one JSON line per entry, to `data/logs/<service>.log` in the checkout. Setting `logging.level` to `debug` shows more (the Logging section of the Settings screen); `logging.terminal` set to `json` prints the raw JSON lines instead. A setting applies at each service's next start, which under `mise watch` is the next restart.
+   mise puts each task's name in front of its lines, so a log line reads `[dev:chat] 14:03:22.519 INFO  chat: joined channel channel=cocostream`, and the indented lines below an entry (the rest of a long message, an error's stack) carry the same prefix. Each service also writes its full log, one JSON line per entry, to `logs/<service>.log` in the data folder. Setting `logging.level` to `debug` shows more (the Logging section of the Settings screen); `logging.terminal` set to `json` prints the raw JSON lines instead. A setting applies at each service's next start, which under `mise watch` is the next restart.
 
 4. Run the dashboard on the host in a second terminal:
 
@@ -103,7 +107,7 @@ The infrastructure runs in containers; the services run on your host and are reb
    mise run app
    ```
 
-   The [dashboard](../guide/operate/dashboard.md) is a host process. It builds the page and the docs first, and the app itself the first time and after an update (minutes), then opens the dashboard in a window, already unlocked. With no window it prints a one-time unlock link to its terminal (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`): open it to unlock that browser, or enter the control token when the page asks. The port is the setting `dashboard.port` (3000 by default).
+   The [dashboard](../guide/operate/dashboard.md) is a host process. It builds the page and the docs first, and the app itself the first time and after a change to its code (minutes), then opens the dashboard in a window, already unlocked. With no window it prints a one-time unlock link to its terminal (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`): open it to unlock that browser, or enter the control token when the page asks. The port is the setting `dashboard.port` (3000 by default).
 
 To work on one service, start only that one:
 
@@ -123,7 +127,7 @@ The app runs every Docker Compose command of an installed cohost, with the stack
 
 ### Reading a container's log
 
-Each service writes its log to `data/logs/<service>.log`; a container's own output, which is all the `tools` service and the infrastructure containers have, comes from Docker:
+Each service writes its log to `logs/<service>.log` in the data folder; a container's own output, which is all the `tools` service and the infrastructure containers have, comes from Docker:
 
 ```bash
 docker compose -p cohost logs --tail 50 cortex

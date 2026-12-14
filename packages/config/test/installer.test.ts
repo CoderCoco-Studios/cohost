@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync, symlinkSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync } from "node:fs";
 import { execFileSync, spawnSync } from "node:child_process";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -58,9 +58,9 @@ test("next steps say open a new shell and run mise run app, the one command that
   assert.match(o, /window walks through first-run setup/);
   assert.match(o, /control token\s+and the recovery key are shown once/);
   assert.match(o, /password manager/);
-  assert.match(o, /Launch: it pulls the images and the\s+models and starts the stack/);
+  assert.match(o, /Launch: it builds the images from\s+this checkout, pulls the models and starts the stack/);
   assert.match(o, /takes a long while the first time/);
-  assert.match(o, /build log shows the progress/);
+  assert.match(o, /build log shows\s+the progress/);
   assert.match(o, /mise run app --host <address> makes the dashboard reachable from another machine/);
   assert.match(o, /start output shows the\s+address it listens on/);
 });
@@ -159,8 +159,7 @@ test("install.sh takes no flag, holds no docker compose or docker pull command b
     assert.doesNotMatch(text, /\$@|\$#|--no-pull|\bgetopts\b|\bPULL\b/, `scripts/install.sh:${n} reads an argument: ${text.trim()}`);
   }
   assert.deepEqual([...new Set(code.split("\n").flatMap(tasksOn))].toSorted(), ["app", "app:build", "build", "dev", "docs:build", "doctor"], "the tasks the script runs or prints");
-  const withoutRefusal = src.replace(block("leftover-env"), "").replace(/^# -+ leftover \.env .*$/m, "");
-  assert.doesNotMatch(withoutRefusal, /COMPOSE_FILE|COMPOSE_PROFILES|\.env\b/, "the installer writes and names no env file or Compose variable, beyond refusing a leftover one");
+  assert.doesNotMatch(src, /COMPOSE_FILE|COMPOSE_PROFILES|\.env\b/, "the installer writes and names no env file or Compose variable");
   assert.doesNotMatch(code, /\bsed -i\b|\bmkdir -p data\b/, "no file is edited in place and no directory is made under data/");
   for (const gone of ["seed-files", "control-token"]) assert.doesNotMatch(src, new RegExp(`# begin ${gone}\\b`), `no ${gone} block`);
 });
@@ -386,22 +385,8 @@ test("the installer and the Dockerfile fetch mise through fetch-mise with the co
 });
 
 // @spec DEPLOY-INST-018
-test("a leftover .env (a file, an empty file or a dangling link) stops the installer before anything else, naming its path and never its contents", () => {
-  for (const make of [(p: string) => writeFileSync(p, "SECRET_MARKER=xyz\n"), (p: string) => writeFileSync(p, ""), (p: string) => symlinkSync(join(tmpdir(), "cohost-no-such-target"), p)]) {
-    const dir = mkdtempSync(join(tmpdir(), "cohost-leftover-"));
-    make(join(dir, ".env"));
-    const r = runBlock("leftover-env", "refuse_leftover_env; echo AFTER", { cwd: dir });
-    assert.notEqual(r.status, 0);
-    assert.match(r.stderr, new RegExp(`^DIE ${join(dir, ".env").replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} exists: cohost reads no \\.env and Compose would apply it; delete it$`, "m"));
-    assert.doesNotMatch(r.stdout + r.stderr, /SECRET_MARKER|AFTER/);
-  }
-  const clean = mkdtempSync(join(tmpdir(), "cohost-leftover-"));
-  const ok = runBlock("leftover-env", "refuse_leftover_env; echo AFTER", { cwd: clean });
-  assert.equal(ok.status, 0, ok.stderr);
-  assert.match(ok.stdout, /^AFTER$/m);
-  const call = code.search(/^refuse_leftover_env$/m);
-  assert.ok(call >= 0 && call < code.indexOf("IS_WSL=0"), "runs before platform detection, the installs and the build");
-  assert.doesNotMatch(block("leftover-env"), /\b(cat|source|grep|sed|awk|read)\b|<\s*"?\$/, "the file is never read");
+test("the installer neither checks for nor names a .env: Compose reads one only from the runtime copy", () => {
+  assert.doesNotMatch(src, /\.env\b|leftover/, "no .env check and no mention of one");
 });
 
 /** check_gpu_runtime with HAS_NVIDIA and a stub `docker` whose `info --format {{json .Runtimes}}` prints `runtimes`. */

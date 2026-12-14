@@ -12,17 +12,19 @@ The dashboard is a page that runs on your own PC, in the cohost window or in a b
 
 ## What you need
 
-- cohost running. If you followed [Try it with no accounts](../install/first-run.md) or [Install for real](../install/real-install.md), you started it with `mise run app`.
+- cohost running. If you followed [Try it with no accounts](../install/first-run.md) or [Install for real](../install/real-install.md), you started it from its AppImage (or with `mise run app` in a development checkout).
 - To use the dashboard in a browser instead of the window: a browser pointed at `http://localhost:3000` (the port is the `dashboard.port` setting, in the Settings screen's **Dashboard** section).
 - Your control token, kept in your password manager, for anything that changes something in a browser, or the unlock link that unlocks a browser without the token. The cohost window needs neither. See [The Access dialog](#the-access-dialog).
 
 ## Open it
 
+Start cohost, the one program that starts everything else, from its AppImage, typing the file's real name:
+
 ```bash
-mise run app
+~/Applications/cohost-<version>-x86_64.AppImage --appimage-extract-and-run
 ```
 
-`mise run app` is the one command that starts cohost. It builds the page before it starts. If the page's build fails, it prints the error and stops without starting cohost, so you never get an old or missing page; fix the error it printed and run it again. (A failed build of the documentation alone does not stop it: it prints a warning and starts anyway.) The first time, and the first time after you update cohost, it also builds the app in a container, which takes minutes; otherwise it starts at once.
+In a development checkout, `mise run app` starts the same app. It builds the page before it starts. If the page's build fails, it prints the error and stops without starting cohost, so you never get an old or missing page; fix the error it printed and run it again. (A failed build of the documentation alone does not stop it: it prints a warning and starts anyway.) The first time, and the first time after the app's code changes, it also builds the app in a container, which takes minutes; otherwise it starts at once.
 
 A window opens with the dashboard in it, already unlocked, so you never paste the control token there. The window is the dashboard at `http://127.0.0.1:3000` (the number is the `dashboard.port` setting; the startup log prints the address it actually uses); a link in it that leads somewhere else opens in your own browser instead.
 
@@ -33,11 +35,11 @@ A window opens with the dashboard in it, already unlocked, so you never paste th
   ```
 
   Opening that link unlocks the browser, so you never paste the control token. Everything below works the same in a browser as in the window.
-- **A second launch.** Running `mise run app` while cohost is already running does not start a second one: it brings the first one's window to the front, if it has one, and exits.
+- **A second launch.** Starting cohost while it is already running does not start a second one: it brings the first one's window to the front, if it has one, and exits.
 - **Closing the window** stops cohost. If a page is connected through the LAN listener, such as an OBS [browser source](../../start/glossary.md#browser-source) on a second PC, it asks first whether to stop and cut those pages; choose no and the window stays open. Stopping cohost never stops the containers: the next start picks them up again.
-- **Flags.** `--host <address>` and `--advanced` are the only flags it takes, and you give them to the same command (`mise run app --advanced`). Any other argument makes it print how to use it and stop, starting nothing.
+- **Flags.** `--host <address>` and `--advanced` are the only flags it takes, and you give them to the same command, after `--appimage-extract-and-run` (or `mise run app --advanced` in a checkout). Any other argument makes it print how to use it and stop, starting nothing.
 
-The dashboard listens only on your own PC by default. To reach it from another machine, start it with `mise run app --host <address>`, such as `--host 0.0.0.0` (see [Environment and ports](../../advanced/reference/env.md#ports)): the control token and the unlock cookie then cross the network in cleartext, so do it only on a network you trust; never put a port forward or a proxy in front of its port on your PC, because that makes every machine that reaches it look local. An `ssh -L` tunnel you open from your own machine is fine. It is separate from the other pieces of cohost, which run in [containers](../../start/glossary.md#container); the dashboard sits outside them and starts them for you.
+The dashboard listens only on your own PC by default. To reach it from another machine, start cohost with `--host <address>`, such as `--host 0.0.0.0` (see [Environment and ports](../../advanced/reference/env.md#ports)): the control token and the unlock cookie then cross the network in cleartext, so do it only on a network you trust; never put a port forward or a proxy in front of its port on your PC, because that makes every machine that reaches it look local. An `ssh -L` tunnel you open from your own machine is fine. It is separate from the other pieces of cohost, which run in [containers](../../start/glossary.md#container); the dashboard sits outside them and starts them for you.
 
 The address after the `#` picks the screen: `#body` (with `#body/<part>` or `#body/brain/<lobe>` for a lab), `#services`, `#viewers`, `#settings` and `#settings/<section>`. The browser's back and forward buttons move between screens, and you can bookmark any of them.
 
@@ -73,7 +75,7 @@ Anything that changes something needs your control token, or a browser unlocked 
 
 The cohost window is unlocked when it opens. An [unlock link](../../start/glossary.md#unlock-link) unlocks one more browser, such as a phone or a second PC, without the token being pasted there. In the window, or in any unlocked browser, open the Access panel and press **Unlock another browser**: the panel shows the link with a **Copy** button and counts down the time it has left. Open the link in the other browser. It works once and only for 10 minutes, and it leaves that browser unlocked: every action that needs the control token works there without the token, saving secrets and answering tool confirmations included. When it has expired the panel says so and **Make another link** makes a fresh one.
 
-When cohost runs without a window, `mise run app` prints one line to its terminal when it starts: `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`. Open that link in a browser on the same machine; that browser then does what the window does, with no token. The line is printed once, as plain text, whether the output goes to a terminal or is piped or redirected, and only in the terminal, never in `data/logs/dashboard.log`. When it has expired, stop cohost and start it again for a fresh one.
+When cohost runs without a window, it prints one line to its terminal when it starts: `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`. Open that link in a browser on the same machine; that browser then does what the window does, with no token. The line is printed once, as plain text, whether the output goes to a terminal or is piped or redirected, and only in the terminal, never in the log file `logs/dashboard.log` of the data folder. When it has expired, stop cohost and start it again for a fresh one.
 
 A browser a link unlocked stays unlocked for 90 days, through restarts, until you press **Lock** in its Access panel, a new control token is set (which locks every unlocked browser) or you clear the browser's cookies for the dashboard. Opening the link again in the browser it already unlocked (clicking it a second time, or a restored tab) just opens the dashboard. In any other browser, a link that is used, expired or from an earlier start opens a page that says so, how to get a new one and links to the dashboard.
 
@@ -125,13 +127,13 @@ The control room. The top card, **Stack**, shows the state of the whole system i
 
 | Button | What it does |
 | --- | --- |
-| **Launch** | Shown while the stack is down. Builds anything that changed, starts every container and waits until they are ready. |
+| **Launch** | Shown while the stack is down. Gets the images (the installed app pulls the ones it does not have; a development checkout builds anything that changed), starts every container and waits until they are ready. |
 | **Restart all** | Restarts every running co-host service. |
-| **Rebuild** | Rebuilds the images from the current code, then brings the stack up. |
+| **Rebuild** | Gets the images afresh (the installed app pulls every image again and rebuilds the speech engine images built on your PC; a development checkout rebuilds them from the current code), then brings the stack up. |
 | **Stop stack** | Stops every container. Nothing is deleted. |
 | **Run consolidation pass** | Appears after a successful stop. Tidies the viewer notes; optional. See [After a stream](after-stream.md). |
 
-Each asks you to confirm. While one runs, the buttons are disabled and the card shows the phase and elapsed time and, afterwards, how it ended; **Last launch: details** opens the progress of the last Launch again, with its **Build log**, which you can copy or download.
+Each asks you to confirm. When the running stack is of another cohost version than the app, after an [update](../install/real-install.md#updating-cohost), the card says so and offers **Launch**, which brings it to the app's version; nothing is recreated until you press it. While one runs, the buttons are disabled and the card shows the phase and elapsed time and, afterwards, how it ended; **Last launch: details** opens the progress of the last Launch again, with its **Build log**, which you can copy or download.
 
 Under the buttons, **Memory maintenance** holds **Re-embed memory** and **Run reflection pass**, shown while [Docker](../../start/glossary.md#docker) answers. Both wait until the `memory` service is stopped (the card says **Stop the memory service first**) and each asks you to confirm. [After a stream](after-stream.md) covers them.
 
@@ -167,7 +169,7 @@ A streamed reply plays clause by clause in this browser, and the feed shows it a
 
 ## Avatar models
 
-The browser renderer draws a `.vrm` model from the dashboard's model store, a folder in the data directory: `data/dashboard/avatar-models/` (under `COHOST_DATA_DIR` when that is set). Copy a model in there and it is listed the next time the list is read. A file is listed only when its name follows the rule of `renderer.model` (at most 80 characters: letters, digits, spaces, `_`, `.` and `-`, starting with a letter or digit, ending in a lower-case `.vrm`) and its head is a [VRM](../../start/glossary.md#vrm) file the renderer can load; a file that fails the head check is listed with an error and cannot be selected. Links in the folder are never followed.
+The browser renderer draws a `.vrm` model from the dashboard's model store, a folder in the data folder: `dashboard/avatar-models/` under `~/.local/share/cohost`. Copy a model in there and it is listed the next time the list is read. A file is listed only when its name follows the rule of `renderer.model` (at most 80 characters: letters, digits, spaces, `_`, `.` and `-`, starting with a letter or digit, ending in a lower-case `.vrm`) and its head is a [VRM](../../start/glossary.md#vrm) file the renderer can load; a file that fails the head check is listed with an error and cannot be selected. Links in the folder are never followed.
 
 Choose the model in `renderer.model` (blank draws the built-in placeholder). A save that names a model not in the store, or one listed with an error, is refused, and a save takes effect at once without a restart. The largest file the store accepts is `dashboard.models.max_bytes` (default 100 MiB, between 1 MiB and 1 GiB). The store holds at most 20 models and 2 GiB in all; a model that is applied cannot be deleted until another is selected.
 
@@ -214,7 +216,7 @@ The cohost window needs no token for any of this. A browser needs the control to
 ## If it didn't
 
 - The page shows **Config recovery**: the settings store cannot be used; fix it there ([Config recovery](#config-recovery)).
-- The page does not load, or a banner says live updates stopped: the dashboard is not running. Start it again with `mise run app`. If that command stops with a build error instead of starting, the dashboard is deliberately not started; fix the error and run it again.
+- The page does not load, or a banner says live updates stopped: the dashboard is not running. Start cohost again. If `mise run app` in a development checkout stops with a build error instead of starting, the dashboard is deliberately not started; fix the error and run it again.
 - The dashboard does not start and names `CONTROL_TOKEN`: the shell that started it defines it, for example from a shell profile; remove it. See [The control token and the unlock link](settings.md#the-control-token-and-the-unlock-link).
 - The window shows **Set up cohost**: no control token is set yet. Finish [first-run setup](../install/real-install.md).
 - The Access dialog asks for a token you do not know: it is the one in your password manager. If it is lost, open the Access panel in the cohost window, which needs no token, and choose **Set a new control token**. Or unlock this browser with an unlock link from the window's Access panel (**Unlock another browser**).

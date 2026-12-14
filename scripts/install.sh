@@ -13,18 +13,6 @@ log()  { printf '\033[1;32m==>\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m!!\033[0m %s\n' "$*"; }
 die()  { printf '\033[1;31mxx\033[0m %s\n' "$*"; exit 1; }
 
-# ---------------------------------------------------------------- leftover .env  @spec DEPLOY-INST-018
-# begin leftover-env
-# cohost reads no .env, but Compose applies one from the checkout: stop before anything else with the control plane's own
-# refusal (control-plane CTRL-STACK-037), naming the path and never reading the file.
-refuse_leftover_env() {
-  if [[ -e "$ROOT/.env" || -L "$ROOT/.env" ]]; then
-    die "$ROOT/.env exists: cohost reads no .env and Compose would apply it; delete it"
-  fi
-}
-# end leftover-env
-refuse_leftover_env
-
 # ---------------------------------------------------------------- detect env  @spec DEPLOY-INST-001
 IS_WSL=0
 if grep -qi microsoft /proc/version 2>/dev/null; then IS_WSL=1; fi
@@ -213,8 +201,9 @@ Done. Next:
   2. mise run app
 
 mise run app is the one command that operates cohost. Its window walks through first-run setup, where the control token
-and the recovery key are shown once: keep both in your password manager. Then press Launch: it pulls the images and the
-models and starts the stack, which takes a long while the first time; the app's build log shows the progress.
+and the recovery key are shown once: keep both in your password manager. Then press Launch: it builds the images from
+this checkout, pulls the models and starts the stack, which takes a long while the first time; the app's build log shows
+the progress.
 mise run app --host <address> makes the dashboard reachable from another machine; the app's start output shows the
 address it listens on.
 

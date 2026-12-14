@@ -28,8 +28,8 @@ app and takes minutes). The window walks through first-run setup: it creates
 the settings store, sets the control token, cohost's one lock, and shows the
 recovery key. Keep both in your password manager. With no window it prints an
 unlock link, `Unlock this browser: http://127.0.0.1:3000/unlock?n=...`, for a
-browser on the same machine. Press Launch, which downloads the images and the
-models. To reach mock mode, edit no file: on the Services screen, press Start
+browser on the same machine. Press Launch, which builds the images from the
+checkout and downloads the models. To reach mock mode, edit no file: on the Services screen, press Start
 (or Restart) on `chat`, `memory`, `cortex` and `voice` and switch on
 **Isolated** in each dialog, which gives each a stand-in backend.
 For real accounts, follow

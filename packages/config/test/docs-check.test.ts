@@ -593,11 +593,13 @@ test("a guide page runs no mise task but app, and no docker command; install pag
 });
 
 // @spec DOCS-FACT-008
-test("the Commands page names mise run app with its two flags and lists the tasks a developer runs", () => {
+test("the Commands page names the app, the installed AppImage or mise run app, with its two flags and lists the tasks a developer runs", () => {
   const page = read("docs/advanced/reference/commands.md");
   const spans = new Set([...page.matchAll(/`([^`\n]+)`/g)].map((m) => m[1]));
-  for (const span of ["mise run app", "--host <address>", "--advanced"]) assert.ok(spans.has(span), `the Commands page does not name \`${span}\``);
-  assert.match(page, /the one command that operates cohost/i);
+  for (const span of ["cohost-<version>-x86_64.AppImage", "--appimage-extract-and-run", "mise run app", "--host <address>", "--advanced"]) {
+    assert.ok(spans.has(span), `the Commands page does not name \`${span}\``);
+  }
+  assert.match(page, /the one program that operates cohost/i);
   assert.match(page, /everything else is done in the app/i);
   // every task of mise.toml is named, a `dev:<service>` row standing for the per-service tasks
   const missing = miseTasks().map((t) => t.name).filter((name) => !spans.has(name) && !(name.startsWith("dev:") && spans.has("dev:<service>")));

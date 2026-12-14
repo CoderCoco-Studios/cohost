@@ -181,8 +181,9 @@ function plan() {
   const range = fromRef ? `${commitOf(fromRef)}..${to}` : to;
   const cliff = (...extra) => sh(GIT_CLIFF, ["--config", "cliff.toml", range, ...extra], `git-cliff failed over ${range}`);
   mkdirSync("build/release", { recursive: true });
-  writeFileSync(CHANGELOG, `${cliff()}\n`);
-  writeFileSync(CONTEXT, `${cliff("--context")}\n`);
+  // git-cliff writes the changelog and its context itself: over a long history they are megabytes, more than a pipe's buffer here holds.
+  cliff("--output", CHANGELOG);
+  cliff("--context", "--output", CONTEXT);
   let tag = replay;
   if (!replay) {
     if (bump && !["auto", "major", "minor", "patch"].includes(bump)) fail(`COHOST_RELEASE_BUMP ${JSON.stringify(bump)} is not auto, major, minor or patch`);

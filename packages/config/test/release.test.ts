@@ -432,6 +432,23 @@ test("release:plan takes the range's start from COHOST_RELEASE_FROM and a replay
   assert.match(missing.stderr, /v9\.9\.9 does not resolve to a commit/);
 });
 
+// @spec DEPLOY-REL-013
+test("release:plan writes a changelog and context far larger than a child process's default output buffer", () => {
+  const { dir } = repo([]);
+  // 4,000 commits at once through fast-import: the context of the whole history is several MiB, as cohost's first release's is.
+  const parent = git(dir, "rev-parse", "HEAD");
+  const stream = [`commit refs/heads/main\nmark :1\ncommitter Owner <owner@example.invalid> 1700000000 +0000\ndata 7\nfeat: 0\nfrom ${parent}\n`];
+  for (let i = 1; i < 4000; i++) stream.push(`commit refs/heads/main\nmark :${i + 1}\ncommitter Owner <owner@example.invalid> ${1700000000 + i} +0000\ndata ${`feat: ${i}`.length}\nfeat: ${i}\nfrom :${i}\n`);
+  const r = spawnSync("git", ["fast-import", "--quiet", "--force"], { cwd: dir, input: stream.join("\n"), encoding: "utf8" });
+  assert.equal(r.status, 0, r.stderr);
+  git(dir, "reset", "--quiet", "--hard", "main");
+  const p = plan(dir);
+  assert.equal(p.status, 0, p.stderr);
+  assert.equal(p.tag, "v0.1.0");
+  assert.match(p.changelog, /^- 3999 \(/m);
+  assert.ok(readFileSync(join(dir, "build/release/changelog.json")).length > 1024 * 1024, "the context is over the 1 MiB default");
+});
+
 // @spec DEPLOY-REL-014
 test("cliff.toml reads Conventional Commits, keeps the rest under Other, skips release commits and starts at v0.1.0; git-cliff is pinned", () => {
   const cliff = readRepo("cliff.toml");

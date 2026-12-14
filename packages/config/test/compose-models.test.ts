@@ -18,7 +18,7 @@ import { composeText } from "./helpers/compose-data.js";
 const composePath = fileURLToPath(new URL("../../../docker-compose.yml", import.meta.url));
 const source = composeText(readFileSync(composePath, "utf8"));
 interface Svc {
-  build?: { context?: string; args?: { SERVICE?: string } };
+  build?: unknown;
   image?: string;
   command?: string[];
   entrypoint?: unknown;
@@ -33,10 +33,9 @@ const compose = parse(source, { merge: true }) as { services: Record<string, Svc
 const models = compose.services.models!;
 
 // @spec DEPLOY-COMPOSE-008, DEPLOY-COMPOSE-025, DEPLOY-COMPOSE-037
-test("models builds the shared Dockerfile with SERVICE memory, mounts the models projection read-only, waits for ollama started and not redis, and runs pull-models", () => {
-  assert.equal(models.build?.context, ".");
-  assert.equal(models.build?.args?.SERVICE, "memory");
-  assert.match(models.image ?? "", /^cohost-models:\d+\.\d+\.\d+$/, "its own name, whatever the project (DEPLOY-COMPOSE-037)");
+test("models runs the memory image, mounts the models projection read-only, waits for ollama started and not redis, and runs pull-models", () => {
+  assert.match(models.image ?? "", /^ghcr\.io\/codercoco-studios\/cohost-memory:/);
+  assert.equal(models.build, undefined);
   assert.deepEqual(models.command, ["node", "packages/config/dist/pull-models.js", "--config-dir", "/app/config"]);
   assert.equal(models.entrypoint, undefined);
   assert.deepEqual(models.volumes, [

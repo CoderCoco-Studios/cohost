@@ -226,7 +226,7 @@ fn harness_with<S: StackReader + Send + Sync + 'static>(o: Opts, observe_reader:
         runtime: ComposeRuntimeOptions {
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
-                cwd: cwd.path().to_path_buf(),
+                files: common::shipped(cwd.path()),
                 data_dir: cwd.path().to_path_buf().join("data"),
                 version: "0.0.0-test".into(),
                 env: o
@@ -801,10 +801,12 @@ async fn launch_and_rebuild_detect_the_gpu_again_under_auto_and_other_commands_r
 
 // @spec CTRL-STACK-037
 #[tokio::test]
-async fn a_dot_env_at_the_workspace_root_fails_every_action_with_exactly_the_detail_running_nothing()
- {
+async fn a_dot_env_in_the_runtime_copy_fails_every_action_with_exactly_the_detail_running_nothing()
+{
     let h = harness(Opts::default());
-    let env_file = h.cwd.path().join(".env");
+    let runtime = common::runtime_of(&h.cwd.path().join("data"));
+    std::fs::create_dir_all(&runtime).unwrap();
+    let env_file = runtime.join(".env");
     std::fs::write(&env_file, "COMPOSE_PROFILES=eyes\n").unwrap();
     let detail = format!(
         "{} exists: cohost reads no .env and Compose would apply it; delete it",
@@ -1020,7 +1022,7 @@ async fn stop_all_restart_all_and_consolidate_run_no_command_with_an_output_call
         runtime: ComposeRuntimeOptions {
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
-                cwd: cwd.path().to_path_buf(),
+                files: common::shipped(cwd.path()),
                 data_dir: cwd.path().to_path_buf().join("data"),
                 version: "0.0.0-test".into(),
                 env: Default::default(),

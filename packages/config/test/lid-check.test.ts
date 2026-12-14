@@ -130,6 +130,26 @@ test("a workflow or Compose image tagged latest, untagged or with a floating maj
   assert.equal(ok.code, 0, ok.err);
 });
 
+// @spec DEPLOY-CI-009
+test("the app's version counts as exact, an image ref holding spaces is judged, and only the development overlay's :dev images are exempt", () => {
+  const version = "${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}";
+  const ok = run({
+    "docker-compose.yml": `services:\n  a:\n    image: ghcr.io/o/cohost-a:${version}\n  b:\n    image: cohost-b:4.0.1-${version}\n`,
+    "docker-compose.build.yml": "services:\n  a:\n    image: cohost-a:dev\n",
+  });
+  assert.equal(ok.code, 0, ok.err);
+  const bad: [string, string][] = [
+    ["docker-compose.yml", "cohost-a:dev"],
+    ["docker-compose.build.yml", "ghcr.io/o/cohost-a:dev"],
+    ["docker-compose.yml", "cohost-b:${OTHER:?a message with spaces}"],
+  ];
+  for (const [file, image] of bad) {
+    const r = run({ [file]: `services:\n  s:\n    image: ${image}\n` });
+    assert.equal(r.code, 1, `${file} ${image}`);
+    assert.match(r.err, /not pinned to an exact x\.y\.z tag/, image);
+  }
+});
+
 // @spec DEPLOY-CI-006
 test("Rust and Cargo.toml @spec citations are read and target/ is skipped", () => {
   const specs = spec("- [x] **X-ONE-001**: a.");

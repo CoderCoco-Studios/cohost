@@ -1072,6 +1072,7 @@ async fn server_with(
         seed(&bus);
         let log = tempfile::tempdir().unwrap();
         let (dispatch, out) = common::logged_at(log.path(), Some("trace"));
+        common::checkout_files(&w.data);
         let options = Options {
             flags: DashboardFlags::default(),
             data_dir: Some(w.data.clone()),

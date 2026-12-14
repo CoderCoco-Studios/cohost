@@ -30,6 +30,16 @@ interface Svc {
   entrypoint?: unknown;
 }
 const compose = parse(composeText(readFileSync(root("docker-compose.yml"), "utf8")), { merge: true }) as { services: Record<string, Svc> };
+/** The version every image the app runs carries, as the base file interpolates it: the app sets COHOST_VERSION, or Compose stops. */
+const VERSION = "${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}";
+/** The published image of a `SERVICE` build of the root Dockerfile (DEPLOY-COMPOSE-037). */
+const published = (build: string) => `ghcr.io/codercoco-studios/cohost-${build}:${VERSION}`;
+/** The twelve builds of the root Dockerfile (DEPLOY-COMPOSE-044). */
+const BUILDS = ["affect", "avatar", "chat", "connector-discord", "cortex", "ears", "eyes", "memory", "mouth", "salience", "tools", "voice"];
+/** The services that run a published image: the application services and the four one-shots, which run the memory build. */
+const ONE_SHOTS = ["consolidate", "models", "reembed", "reflect"];
+/** The engine services built under docker/, with the upstream version their image carries (DEPLOY-COMPOSE-014). */
+const ENGINES: Record<string, string> = { "tts-pocket": "4.0.1", "stt-nemotron": "0.3.0", "stt-kyutai": "0.6.4" };
 const names = Object.keys(compose.services).toSorted();
 
 // @spec DEPLOY-COMPOSE-001
@@ -73,14 +83,13 @@ const commandOf = (name: string): string[] => (name === "ears" ? [...SERVICE_COM
 const projectionMount = (unit: string) => ({ type: "bind", source: `$DATA/projections/${unit}`, target: "/app/config", read_only: true, bind: { create_host_path: false } });
 
 // @spec DEPLOY-COMPOSE-002
-test("every application service builds the root Dockerfile with SERVICE set to its directory name and inherits the shared x-ts-service settings", () => {
+test("every application service runs the published image of its build and inherits the shared x-ts-service settings", () => {
   assert.ok(appServices.includes("tools") && appServices.length >= 12, `found the services/ directories: ${appServices.join(",")}`);
   for (const name of appServices) {
     const svc = compose.services[name];
     assert.ok(svc, `${name} is a compose service`);
-    assert.equal(svc.build?.context, ".", `${name}: the repository root is the build context`);
-    assert.equal(svc.build?.dockerfile, undefined, `${name}: the single root Dockerfile`);
-    assert.equal(svc.build?.args.SERVICE, name, `${name}: SERVICE is its directory name`);
+    assert.equal(svc.image, published(name), `${name}: the published image of its own build`);
+    assert.equal(svc.build, undefined, `${name}: built only through the development overlay`);
     assert.equal(svc.restart, "unless-stopped", `${name}: restart`);
     assert.equal(svc.env_file, undefined, `${name}: no env_file (DEPLOY-COMPOSE-035)`);
     if (name !== "tools") {
@@ -95,8 +104,8 @@ test("every application service builds the root Dockerfile with SERVICE set to i
     assert.equal(svc.environment?.DASHBOARD_URL, undefined, `${name}: no dashboard address`);
     assert.deepEqual(svc.command, commandOf(name), `${name}: the anchor's command (DEPLOY-COMPOSE-038)`);
   }
-  // the memory image's one-shots build the memory directory's image too
-  for (const name of ["consolidate", "reembed", "reflect"]) assert.equal(compose.services[name]!.build?.args.SERVICE, "memory", name);
+  // the memory image's one-shots run the memory build's image too
+  for (const name of ONE_SHOTS) assert.equal(compose.services[name]!.image, published("memory"), name);
 });
 
 // @spec DEPLOY-COMPOSE-003
@@ -155,31 +164,67 @@ test("the base Compose file names the project cohost and the GPU overlay names n
   assert.equal(gpu.name, undefined, "the overlay leaves the name to the base file");
 });
 
-// @spec DEPLOY-COMPOSE-037
-test("every built service names its image cohost-<service>:<version>, the shared Dockerfile's at the root package.json version, and the GPU overlay gives no built service another image", () => {
-  const built = Object.entries(compose.services).filter(([, s]) => s.build !== undefined);
-  assert.ok(built.length > 0);
-  const version = (JSON.parse(readFileSync(root("package.json"), "utf8")) as { version: string }).version;
-  const shared = (s: Svc) => s.build?.dockerfile === undefined && (s.build?.context === "." || s.build?.context === undefined);
-  const wrong = built.filter(([n, s]) => {
-    const m = /^cohost-([a-z0-9-]+):(\d+\.\d+\.\d+\S*)$/.exec(s.image ?? "");
-    return m?.[1] !== n || (shared(s) && m[2] !== version);
-  }).map(([n, s]) => `${n}: ${s.image ?? "(none)"}`);
-  assert.deepEqual(wrong, [], `a built service whose image is not cohost-<service>:<version> (the shared Dockerfile's at ${version})`);
+// @spec DEPLOY-COMPOSE-037, DEPLOY-COMPOSE-044
+test("the application services and one-shots run the twelve published images at the app's version, the engines cohost-<service>:<upstream>-<version>, and the GPU overlay renames none", () => {
+  const runs = Object.entries(compose.services).filter(([, s]) => s.image?.startsWith("ghcr.io/codercoco-studios/"));
+  assert.deepEqual(runs.map(([n]) => n).toSorted(), [...appServices, ...ONE_SHOTS].toSorted(), "the services that run a published image");
+  assert.deepEqual(runs.filter(([, s]) => s.build !== undefined).map(([n]) => n), [], "no published-image service has a build section");
+  assert.deepEqual([...new Set(runs.map(([, s]) => s.image))].toSorted(), BUILDS.map(published).toSorted(), "exactly twelve distinct images, one per build");
+  assert.deepEqual(appServices, BUILDS, "one build per services/ directory except the dashboard");
+  for (const [name, upstream] of Object.entries(ENGINES)) assert.equal(compose.services[name]!.image, `cohost-${name}:${upstream}-${VERSION}`, name);
   const gpu = parse(readFileSync(root("docker-compose.gpu.yml"), "utf8"), { merge: true }) as { services?: Record<string, Svc> };
-  const renamed = Object.entries(gpu.services ?? {}).filter(([n, s]) => compose.services[n]?.build !== undefined && s.image !== undefined).map(([n]) => n);
+  const renamed = Object.entries(gpu.services ?? {}).filter(([n, s]) => (runs.some(([r]) => r === n) || n in ENGINES) && s.image !== undefined).map(([n]) => n);
   assert.deepEqual(renamed, []);
 });
 
+// @spec DEPLOY-COMPOSE-045
+test("each engine keeps its build section, stt-* with the context docker/<service> and tts-pocket its pinned Git URL, and labels its image with the app's version", () => {
+  for (const name of Object.keys(ENGINES)) {
+    const build = compose.services[name]!.build as { context?: string; labels?: Record<string, string> } | undefined;
+    if (name === "tts-pocket") assert.match(build?.context ?? "", /^https:\/\/github\.com\/.+\.git#[0-9a-f]{40}$/, name);
+    else assert.equal(build?.context, `docker/${name}`, name);
+    assert.deepEqual(build?.labels, { "dev.codercoco.cohost.version": "${COHOST_VERSION}", "org.opencontainers.image.version": "${COHOST_VERSION}" }, name);
+  }
+});
+
+// @spec DEPLOY-COMPOSE-046
+test("the development overlay gives every published-image service a build of the root Dockerfile from COHOST_SOURCE_DIR and a cohost-<build>:dev image, and changes nothing else", () => {
+  const overlay = parse(readFileSync(root("docker-compose.build.yml"), "utf8"), { merge: true }) as { name?: unknown; services: Record<string, Record<string, unknown>> };
+  assert.equal(overlay.name, undefined, "no top-level name");
+  const runs = Object.entries(compose.services).filter(([, s]) => s.image?.startsWith("ghcr.io/codercoco-studios/"));
+  assert.deepEqual(Object.keys(overlay.services).toSorted(), runs.map(([n]) => n).toSorted());
+  for (const [name, svc] of runs) {
+    const build = /cohost-([a-z-]+):/.exec(svc.image!)![1]!;
+    assert.deepEqual(overlay.services[name], {
+      image: `cohost-${build}:dev`,
+      build: { context: "${COHOST_SOURCE_DIR:?COHOST_SOURCE_DIR is unset; the cohost app sets it in a checkout}", dockerfile: "Dockerfile", args: { SERVICE: build, VERSION: "${COHOST_VERSION}" } },
+    }, name);
+  }
+});
+
+// @spec DEPLOY-IMG-016
+test("the runtime stage takes VERSION, fails without it, and labels the image with the version and the repository", () => {
+  const dockerfile = readFileSync(root("Dockerfile"), "utf8");
+  const runtime = dockerfile.slice(dockerfile.indexOf("AS runtime"));
+  assert.match(runtime, /^ARG VERSION$/m);
+  assert.match(runtime, /^RUN test -n "\$VERSION" \|\| \{ echo "[^"]+" >&2; exit 1; \}$/m);
+  const label = /^LABEL ((?:.*\\\n)*.*)$/m.exec(runtime)?.[1]?.replaceAll("\\\n", " ") ?? "";
+  assert.match(label, /dev\.codercoco\.cohost\.version="\$\{VERSION\}"/);
+  assert.match(label, /org\.opencontainers\.image\.version="\$\{VERSION\}"/);
+  assert.match(label, /org\.opencontainers\.image\.source="https:\/\/github\.com\/CoderCoco-Studios\/cohost"/);
+  assert.ok(runtime.indexOf("ARG VERSION") > runtime.lastIndexOf("COPY "), "after the copies, so a new version reuses their layers");
+});
+
 // @spec DEPLOY-COMPOSE-035
-test("no Compose file carries an env_file key, and the only variables they interpolate are COHOST_ISOLATION, KOKORO_IMAGE, SPEACHES_IMAGE, COHOST_DATA_DIR and COHOST_VERSION", () => {
-  for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
+test("no Compose file carries an env_file key, and the only variables they interpolate are COHOST_ISOLATION, KOKORO_IMAGE, SPEACHES_IMAGE, COHOST_DATA_DIR, COHOST_VERSION and, in the overlay alone, COHOST_SOURCE_DIR", () => {
+  for (const file of ["docker-compose.yml", "docker-compose.gpu.yml", "docker-compose.build.yml"]) {
     const text = readFileSync(root(file), "utf8");
     const envFile = text.split("\n").map((l, i) => [i + 1, l.replace(/(^|\s)#.*$/, "")] as const).filter(([, l]) => /^\s*env_file\s*:/.test(l));
     assert.deepEqual(envFile.map(([n]) => `${file}:${n}`), [], "no env_file key");
     const parsed = parse(text, { merge: true }) as { services: Record<string, Svc> };
     for (const [n, s] of Object.entries(parsed.services)) assert.equal(s.env_file, undefined, `${file}: ${n}`);
-    const other = interpolated(text).filter((v) => !["COHOST_ISOLATION", "KOKORO_IMAGE", "SPEACHES_IMAGE", "COHOST_DATA_DIR", "COHOST_VERSION"].includes(v.name));
+    const allowed = ["COHOST_ISOLATION", "KOKORO_IMAGE", "SPEACHES_IMAGE", "COHOST_DATA_DIR", "COHOST_VERSION", ...(file === "docker-compose.build.yml" ? ["COHOST_SOURCE_DIR"] : [])];
+    const other = interpolated(text).filter((v) => !allowed.includes(v.name));
     assert.deepEqual(other.map((v) => `${file}:${v.line} ${v.name}`), [], "an interpolation of another variable");
   }
   assert.deepEqual(interpolated("a: ${COHOST_ISOLATION:-}\nb: $$SERVICE # ${NOT_THIS}\nc: ${OTHER}\nd: $BARE").map((v) => v.name), ["COHOST_ISOLATION", "OTHER", "BARE"], "the scan itself");
@@ -264,12 +309,11 @@ test("compose-smoke.sh seeds no .env, sets no operator setting and needs no cred
 });
 
 // @spec DEPLOY-COMPOSE-026
-test("tools builds the root Dockerfile with SERVICE tools, belongs to no profile, publishes no port, mounts only its projection read-only beside its /run/cohost tmpfs, and depends on redis healthy alone", () => {
+test("tools runs the cohost-tools image, belongs to no profile, publishes no port, mounts only its projection read-only beside its /run/cohost tmpfs, and depends on redis healthy alone", () => {
   const tools = compose.services.tools!;
   assert.ok(tools, "tools is a compose service");
-  assert.equal(tools.build?.context, ".");
-  assert.equal(tools.build?.dockerfile, undefined, "the single root Dockerfile");
-  assert.equal(tools.build?.args.SERVICE, "tools");
+  assert.equal(tools.image, published("tools"));
+  assert.equal(tools.build, undefined);
   assert.equal(tools.env_file, undefined, "least privilege: no env_file");
   assert.deepEqual(Object.keys(tools.environment ?? {}).toSorted(), TOOLS_ENVIRONMENT, "least privilege: the bus URL and the isolation pass-through only");
   assert.ok(tools.extra_hosts?.includes("host.docker.internal:host-gateway"), "host-side MCP servers are reached through the host gateway");
@@ -326,6 +370,7 @@ function smoke(env: Record<string, string> = {}) {
   copyFileSync(root("scripts/compose-smoke.sh"), join(work, "scripts", "compose-smoke.sh"));
   copyFileSync(root("scripts/check-image-imports.mjs"), join(work, "scripts", "check-image-imports.mjs"));
   copyFileSync(root("docker-compose.yml"), join(work, "docker-compose.yml"));
+  copyFileSync(root("docker-compose.build.yml"), join(work, "docker-compose.build.yml"));
   copyFileSync(root("package.json"), join(work, "package.json"));
   const bin = join(work, "bin");
   mkdirSync(bin);
@@ -340,9 +385,9 @@ function smoke(env: Record<string, string> = {}) {
   } }));
   writeFileSync(join(bin, "docker"), [
     "#!/bin/bash",
-    'if [ "$1" = compose ]; then if [ "$2" = -p ] && [ "$3" = cohost-smoke ] && [ "$4" = -f ] && [ "$5" = docker-compose.yml ] && [ "$6" != -f ]; then set -- compose "${@:6}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
+    'if [ "$1" = compose ]; then if [ "$2" = -p ] && [ "$3" = cohost-smoke ] && [ "$4" = -f ] && [ "$5" = docker-compose.yml ] && [ "$6" = -f ] && [ "$7" = docker-compose.build.yml ] && [ "$8" != -f ]; then set -- compose "${@:8}"; else echo "BARE $*" >> "' + cmds + '"; exit 0; fi; fi',
     `echo "$*" >> "${cmds}"`,
-    'if [ "$1 $2" = "compose up" ]; then echo "DATA $COHOST_DATA_DIR VERSION $COHOST_VERSION" >> "' + join(work, "data.txt") + '"; fi',
+    'if [ "$1 $2" = "compose up" ]; then echo "DATA $COHOST_DATA_DIR VERSION $COHOST_VERSION SOURCE $COHOST_SOURCE_DIR" >> "' + join(work, "data.txt") + '"; fi',
     'if [ "$1" = exec ]; then cat > /dev/null; fi',
     'case "$1 $2" in',
     '  "compose up") exit 0;;',
@@ -380,12 +425,16 @@ test("compose-smoke.sh runs scripts/dev/smoke-project.ts through tsx before its 
 });
 
 // @spec DEPLOY-CI-002, DEPLOY-COMPOSE-047
-test("compose-smoke.sh gives Compose a new temporary data folder and the workspace version, projects into that folder, and removes it at the end", () => {
+test("compose-smoke.sh gives Compose a new temporary data folder, the checkout as the overlay's source and the workspace version, projects into that folder, and removes it at the end", () => {
   const { work, r, log } = smoke();
   assert.equal(r.status, 0, r.stdout + r.stderr);
   const seen = readFileSync(join(work, "data.txt"), "utf8").trim().split("\n");
   const version = (JSON.parse(readFileSync(root("package.json"), "utf8")) as { version: string }).version;
-  const dirs = new Set(seen.map((l) => /^DATA (\S+) VERSION (\S+)$/.exec(l)).map((m) => { assert.equal(m?.[2], version, "the workspace version"); return m![1]!; }));
+  const dirs = new Set(seen.map((l) => /^DATA (\S+) VERSION (\S+) SOURCE (\S+)$/.exec(l)).map((m) => {
+    assert.equal(m?.[2], version, "the workspace version");
+    assert.equal(m?.[3], work, "the checkout the script runs from");
+    return m![1]!;
+  }));
   assert.equal(dirs.size, 1, "one data folder for the whole run");
   const [data] = [...dirs];
   assert.match(data!, /cohost-smoke-data\./);
@@ -420,10 +469,10 @@ test("smoke-project.ts writes, from a temporary store seeded from the examples, 
 });
 
 // @spec DEPLOY-CI-002
-test("compose-smoke.sh runs every Compose command as docker compose -p cohost-smoke -f docker-compose.yml, with no overlay, no profile and no cohostctl", () => {
+test("compose-smoke.sh runs every Compose command as docker compose -p cohost-smoke -f docker-compose.yml -f docker-compose.build.yml, with no GPU overlay, no profile and no cohostctl", () => {
   const { r, log } = smoke();
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  assert.deepEqual(log.filter((l) => l.startsWith("BARE")), [], "a Compose command without -p cohost-smoke -f docker-compose.yml alone");
+  assert.deepEqual(log.filter((l) => l.startsWith("BARE")), [], "a Compose command without -p cohost-smoke and exactly the base file and the development overlay");
   assert.ok(log.some((l) => l.startsWith("compose up")) && log.some((l) => l.startsWith("compose down -v")), log.join(" | "));
   assert.ok(!log.some((l) => /docker-compose\.gpu/.test(l)));
   assert.deepEqual(log.filter((l) => /--profile/.test(l)), ["compose --profile * config --format json"], "the one profile is the wildcard of the config listing, which starts nothing");
@@ -603,7 +652,7 @@ test("the compose-smoke workflow restores the Cargo cache before it runs mise ru
 });
 
 /**
- * The comment lines of a Compose file that give the reader a command: `mise run ` followed by a task other than `app`, or a
+ * The comment lines of a Compose file that give the reader a command: `mise run ` followed by a task, or a
  * `docker compose ` command line (the program's name with a subcommand or a flag after it). `file:line` each.
  */
 function commandComments(file: string, text: string): string[] {
@@ -613,7 +662,7 @@ function commandComments(file: string, text: string): string[] {
     if (at < 0) return;
     // A whole-line comment, or one after a value: a `#` inside a quoted value is not a comment, and no value of these files holds " #".
     const comment = line.slice(0, at).trim() === "" || /\s$/.test(line.slice(0, at)) ? line.slice(at) : "";
-    const task = [...comment.matchAll(/mise run (?:-\S+ )*([A-Za-z0-9:_-]+)/g)].some((m) => m[1] !== "app");
+    const task = /mise run (?:-\S+ )*[A-Za-z0-9:_-]+/.test(comment);
     if (task || /docker compose\s+-{0,2}[a-z]/.test(comment)) out.push(`${file}:${i + 1}`);
   });
   return out;
@@ -623,13 +672,13 @@ function commandComments(file: string, text: string): string[] {
 test("the Compose files' comments name the app as what runs Compose and give no command for a person to run", () => {
   for (const file of ["docker-compose.yml", "docker-compose.gpu.yml"]) {
     const text = readFileSync(root(file), "utf8");
-    assert.deepEqual(commandComments(file, text), [], "a comment that names a mise task other than app, or a docker compose command line");
-    assert.match(text, /^#.*The app \(`mise run app`\)[^\n]*run/m, `${file} names the app as what runs Compose`);
+    assert.deepEqual(commandComments(file, text), [], "a comment that names a mise task or a docker compose command line");
+    assert.match(text, /^#.*The cohost app[^\n]* runs? /m, `${file} names the app as what runs Compose`);
     assert.doesNotMatch(text, /cohostctl/, file);
   }
   // The check itself, by file and line.
   const sample = [
-    "# The app (`mise run app`) runs Compose.",
+    "# The cohost app runs Compose (`mise run app` in a checkout).",
     "#   mise run cohostctl -- compose up -d",
     "services:",
     "  redis:  # for `mise run dev` outside docker",
@@ -638,5 +687,5 @@ test("the Compose files' comments name the app as what runs Compose and give no 
     "    # docker compose --profile ears up -d",
     '    command: ["sh", "-c", "docker compose up"]',
   ].join("\n");
-  assert.deepEqual(commandComments("x.yml", sample), ["x.yml:2", "x.yml:4", "x.yml:5", "x.yml:7"]);
+  assert.deepEqual(commandComments("x.yml", sample), ["x.yml:1", "x.yml:2", "x.yml:4", "x.yml:5", "x.yml:7"]);
 });

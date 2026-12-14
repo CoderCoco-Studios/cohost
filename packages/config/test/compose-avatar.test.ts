@@ -6,13 +6,13 @@ import { parse } from "yaml";
 import { composeText } from "./helpers/compose-data.js";
 
 type Mount = string | { type?: string; source?: string; target?: string; read_only?: boolean; bind?: { create_host_path?: boolean } };
-interface Svc { ports?: unknown; volumes?: Mount[]; build?: { args?: { SERVICE?: string } } }
+interface Svc { ports?: unknown; volumes?: Mount[]; image?: string }
 const compose = parse(composeText(readFileSync(fileURLToPath(new URL("../../../docker-compose.yml", import.meta.url)), "utf8")), { merge: true }) as { services: Record<string, Svc>; volumes?: Record<string, unknown> };
 
 // @spec DEPLOY-COMPOSE-028
 test("the avatar service publishes no port and mounts only its projection, $DATA/logs and $DATA/avatar", () => {
   const avatar = compose.services.avatar!;
-  assert.equal(avatar.build?.args?.SERVICE, "avatar");
+  assert.match(avatar.image ?? "", /^ghcr\.io\/codercoco-studios\/cohost-avatar:/);
   assert.equal(avatar.ports, undefined, "no published port");
   assert.deepEqual(avatar.volumes, [
     "$DATA/logs:/var/lib/cohost/logs",

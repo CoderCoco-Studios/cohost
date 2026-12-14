@@ -22,6 +22,7 @@ pub mod manifest;
 pub mod process;
 pub mod provision;
 pub mod runtime;
+pub mod runtime_copy;
 pub mod stack;
 pub mod store_source;
 pub mod timestamp;

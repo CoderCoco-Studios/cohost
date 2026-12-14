@@ -1598,6 +1598,7 @@ async fn server(stack: Option<Script>) -> Up {
             c.env = Some(path_env(bin.path().to_str().unwrap()));
             c
         });
+        common::checkout_files(&w.data);
         let options = Options {
             flags: DashboardFlags::default(),
             data_dir: Some(w.data.clone()),
@@ -1665,6 +1666,7 @@ async fn the_stack_the_binary_names_is_refused_in_a_process_that_is_not_armed_an
     let bin = bin_with(&["docker"]);
     let mut config = StackConfig::process();
     config.env = Some(path_env(bin.path().to_str().unwrap()));
+    common::checkout_files(&w.data);
     let options = Options {
         flags: DashboardFlags::default(),
         data_dir: Some(w.data.clone()),
@@ -1716,7 +1718,7 @@ async fn a_server_given_no_stack_runs_no_service_and_answers_get_stack_as_an_idl
     up.handle.stop().await;
 }
 
-// @spec DASH-HOST-STACK-001, DASH-HOST-STACK-010, DASH-SRV-CTRL-005, DSRV-STK-004
+// @spec DASH-HOST-STACK-001, DASH-HOST-STACK-010, DASH-SRV-CTRL-005, DSRV-STK-004, DSRV-LOC-024, DSRV-LOC-026
 #[tokio::test]
 async fn a_server_given_a_stack_probes_at_start_and_get_stack_answers_the_latest_probe_without_a_token()
  {
@@ -1753,6 +1755,15 @@ async fn a_server_given_a_stack_probes_at_start_and_get_stack_answers_the_latest
         calls.iter().any(|(_, a)| a.iter().any(|x| x == "ps")),
         "{calls:?}"
     );
+    // The stack runs from the runtime copy the layout's files were copied to, under the data directory (DSRV-LOC-024, DSRV-LOC-026).
+    let copy = up._world.data.join("runtime").join("checkout");
+    for f in [
+        "docker-compose.yml",
+        "docker-compose.build.yml",
+        "docker/stt-kyutai/Dockerfile",
+    ] {
+        assert!(copy.join(f).is_file(), "{f} is in the runtime copy");
+    }
     up.handle.stop().await;
 }
 

@@ -15,7 +15,10 @@ const units = SERVICE_MANIFEST.filter((s) => s.pnpmFilter);
 const rootPath = (rel: string) => fileURLToPath(new URL(`../../../${rel}`, import.meta.url));
 
 interface ComposeFile { services: Record<string, { profiles?: string[]; build?: { args?: { SERVICE?: string } } }> }
-const composeServices = (parse(readFileSync(rootPath("docker-compose.yml"), "utf8"), { merge: true }) as ComposeFile).services;
+// The base file with the development overlay's builds: the overlay names the SERVICE each published image is built with.
+const overlayServices = (parse(readFileSync(rootPath("docker-compose.build.yml"), "utf8"), { merge: true }) as ComposeFile).services;
+const composeServices = Object.fromEntries(Object.entries((parse(readFileSync(rootPath("docker-compose.yml"), "utf8"), { merge: true }) as ComposeFile).services)
+  .map(([name, s]) => [name, { ...s, build: overlayServices[name]?.build ?? s.build }]));
 
 const composeNames = units.map((u) => u.composeName);
 

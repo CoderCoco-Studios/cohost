@@ -39,6 +39,8 @@ const LINEAGE = /retire|moved from|supersed|replac|formerly/i;
 
 const EXACT_TAG = /^v\d+\.\d+\.\d+$/;
 const FULL_SHA = /^[0-9a-f]{40}$/;
+const DEV_IMAGE = /^cohost-[a-z0-9-]+:dev$/;
+const APP_VERSION = /\$\{COHOST_VERSION(?::\?[^}]*)?\}$/;
 const IMAGE_FILE = /^(?:\.github\/workflows\/[^/]+\.ya?ml|docker-compose[^/]*\.ya?ml)$/;
 
 /** The default of a `${VAR:-default}` reference, or the text itself. Null when it has no default to judge. */
@@ -68,9 +70,13 @@ export function checkPins(root, files) {
           else if (!seen) actionRefs.set(action, { ref, where });
         }
       }
-      const img = /^\s*(?:-\s+)?image:\s*(\S+)\s*$/.exec(text);
+      const img = /^\s*(?:-\s+)?image:\s*(.+?)\s*$/.exec(text);
       if (img) {
-        const resolved = imageDefault(img[1].replace(/^["']|["']$/g, ""));
+        const ref = img[1].replace(/^["']|["']$/g, "");
+        // The development overlay's images are built from the checkout and never pulled (DEPLOY-COMPOSE-046).
+        if (f === "docker-compose.build.yml" && DEV_IMAGE.test(ref)) return;
+        // The app's version stands for an exact one (DEPLOY-COMPOSE-037).
+        const resolved = imageDefault(ref.replace(APP_VERSION, "0.0.0"));
         if (resolved === null) return;
         const name = resolved.slice(resolved.lastIndexOf("/") + 1);
         const tag = name.includes(":") ? name.slice(name.indexOf(":") + 1) : "";

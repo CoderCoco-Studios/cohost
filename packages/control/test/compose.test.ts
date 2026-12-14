@@ -20,12 +20,15 @@ interface Svc {
   volumes?: unknown[];
 }
 const load = (f: string) => parse(composeText(readFileSync(root(f), "utf8")), { merge: true }) as { services: Record<string, Svc>; "x-ts-service"?: Svc };
+// The base file with the development overlay's builds, so a build argument is scanned wherever a checkout passes one.
+const overlay = load("docker-compose.build.yml");
 const base = load("docker-compose.yml");
+for (const [name, s] of Object.entries(overlay.services)) if (base.services[name]) base.services[name]!.build = s.build;
 const gpu = load("docker-compose.gpu.yml");
-// `models` builds the memory image too but is a one-shot on its own settings (DEPLOY-COMPOSE-008), not an x-ts-service unit.
+// `models` runs the memory image too but is a one-shot on its own settings (DEPLOY-COMPOSE-008), not an x-ts-service unit.
 // The optional engine servers are third-party images built from their own sources, not application services (DEPLOY-ENG-001..003).
 const ENGINE_SERVERS = ["tts-pocket", "stt-nemotron", "stt-kyutai"];
-const appServices = Object.entries(base.services).filter(([name, s]) => s.build && name !== "models" && !ENGINE_SERVERS.includes(name));
+const appServices = Object.entries(base.services).filter(([name, s]) => s.image?.startsWith("ghcr.io/codercoco-studios/") && name !== "models" && !ENGINE_SERVERS.includes(name));
 
 // @spec CTRL-CHECK-003
 test("every x-ts-service application service runs the heartbeat healthcheck on the specified cadence", () => {
@@ -100,6 +103,8 @@ test("every image in both Compose files carries an exact version tag", () => {
   assert.ok(all.length >= 7);
   for (const [name, raw] of all) {
     const image = effective(raw);
+    // A published image's tag is the app's own version, which the app sets; Compose stops when it is unset (DEPLOY-COMPOSE-037).
+    if (/^ghcr\.io\/codercoco-studios\/cohost-[a-z-]+:\$\{COHOST_VERSION:\?[^}]+\}$/.test(image)) continue;
     const tag = image.split("/").at(-1)!.split(":")[1];
     assert.ok(tag, `${name} (${image}) has a tag`);
     assert.doesNotMatch(tag, /^latest/, `${name} (${image}) is not latest`);

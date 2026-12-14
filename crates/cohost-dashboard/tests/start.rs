@@ -113,6 +113,7 @@ fn point_at_free_ports(s: &mut Store) -> u16 {
 
 fn rig_over(paths: Paths, port: u16) -> Rig {
     let root = paths.dir.path().join("ws");
+    common::checkout_files(&root);
     Rig {
         paths,
         port,

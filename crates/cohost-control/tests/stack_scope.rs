@@ -52,7 +52,7 @@ fn harness(reader: Reader, env: &[(&str, &str)], programs: &'static [&'static st
         runtime: ComposeRuntimeOptions {
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
-                cwd: cwd.path().to_path_buf(),
+                files: common::shipped(cwd.path()),
                 data_dir: cwd.path().to_path_buf().join("data"),
                 version: "0.0.0-test".into(),
                 env: env
@@ -141,9 +141,14 @@ async fn stop_all_runs_the_stop_of_the_project_while_the_settings_store_cannot_b
     // Under `auto` the GPU overlay follows the detection, which finds no nvidia runtime here.
     assert_eq!(stop.args, want);
     assert_eq!(stop.timeout_ms, Some(300_000));
-    assert_eq!(stop.cwd, h.cwd.path());
-    // Nothing was written under the workspace: the read writes nothing and the stop needs no projection.
-    assert_eq!(std::fs::read_dir(h.cwd.path()).unwrap().count(), 0);
+    let runtime = common::runtime_of(&h.cwd.path().join("data"));
+    assert_eq!(stop.cwd, runtime);
+    // Only the runtime copy was written in the data folder: the read writes nothing and the stop needs no projection.
+    let written: Vec<_> = std::fs::read_dir(h.cwd.path().join("data"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(written, ["runtime"]);
 }
 
 #[derive(Clone)]
@@ -189,7 +194,7 @@ async fn the_controllers_take_no_lifecycle_lock_of_their_own() {
     assert!(h.stack.stop_all().await.ok);
     assert!(services.stop("voice").await.ok);
     assert!(services.restart("voice", ActionOptions::default()).await.ok);
-    assert!(!file.exists() && !data.exists());
+    assert!(!file.exists());
 
     // While the caller holds the lock for an action made of several controller calls, each call runs: none asks for the lock again.
     let lock = LifecycleLock::new(LockOptions {

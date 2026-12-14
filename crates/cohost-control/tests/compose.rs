@@ -387,7 +387,7 @@ fn build(
         exec: exec.clone(),
         data_dir: cwd.join("data"),
         version: "0.0.0-test".into(),
-        cwd,
+        files: common::shipped(&cwd),
         env: env
             .into_iter()
             .map(|(k, v)| (k.to_string(), v.to_string()))
@@ -762,7 +762,10 @@ async fn compose_entries_leave_wslenv_for_every_executable() {
 // @spec CTRL-STACK-012
 #[tokio::test]
 async fn the_executable_follows_the_setting_and_a_missing_one_is_a_refusal() {
-    let bin = |h: H| async move { ok(h.b.observe(&["ps"]).await).bin };
+    let bin = |h: H| async move {
+        let h = h;
+        ok(h.b.observe(&["ps"]).await).bin
+    };
     assert_eq!(
         bin(harness(HOpts {
             settings: Some(StackSettings {
@@ -1025,7 +1028,7 @@ async fn a_read_that_fails_for_another_reason_fails_the_command_with_its_message
 
 // @spec CTRL-STACK-037
 #[tokio::test]
-async fn a_dot_env_at_the_workspace_root_refuses_every_command_and_is_never_read() {
+async fn a_dot_env_in_the_runtime_copy_refuses_every_command_and_is_never_read() {
     type Make = fn(&std::path::Path);
     let makes: [Make; 3] = [
         |p| std::fs::write(p, "SECRET=hunter2\n").unwrap(),
@@ -1034,7 +1037,9 @@ async fn a_dot_env_at_the_workspace_root_refuses_every_command_and_is_never_read
     ];
     for make in makes {
         let h = harness(HOpts::default());
-        let path = h.root.path().join(".env");
+        let runtime = common::runtime_of(&h.root.path().join("data"));
+        std::fs::create_dir_all(&runtime).unwrap();
+        let path = runtime.join(".env");
         make(&path);
         let want = format!(
             "{} exists: cohost reads no .env and Compose would apply it; delete it",
@@ -1052,6 +1057,10 @@ async fn a_dot_env_at_the_workspace_root_refuses_every_command_and_is_never_read
             want
         );
         assert!(h.exec.calls().is_empty(), "nothing ran");
+        assert!(
+            !runtime.join("docker-compose.yml").exists(),
+            "the refusal comes before the copy is written"
+        );
     }
 }
 
@@ -1066,11 +1075,10 @@ async fn a_dot_env_that_cannot_be_inspected_refuses_the_command_and_names_the_er
         eprintln!("skipped: root reads any directory");
         return;
     }
-    let dir = h.root.path().join("locked");
-    std::fs::create_dir(&dir).unwrap();
+    let dir = common::runtime_of(&h.root.path().join("data"));
+    std::fs::create_dir_all(&dir).unwrap();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o600)).unwrap();
-    let b = build(&h.exec, &h.reader, dir.clone(), vec![], Arc::new(|_| true));
-    let e = b.observe(&["ps"]).await.unwrap_err();
+    let e = h.b.observe(&["ps"]).await.unwrap_err();
     std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o700)).unwrap();
     assert_eq!(
         e,
@@ -1186,9 +1194,9 @@ async fn the_read_failure_text_is_cut_in_utf16_units_and_keeps_a_carriage_return
 #[tokio::test]
 async fn a_dot_env_that_fails_to_inspect_names_its_errno() {
     let h = harness(HOpts::default());
-    let cwd = h.root.path().join("loop");
-    std::os::unix::fs::symlink("loop", &cwd).unwrap();
-    let b = build(&h.exec, &h.reader, cwd.clone(), vec![], Arc::new(|_| true));
-    let e = b.observe(&["ps"]).await.unwrap_err();
+    let runtime = common::runtime_of(&h.root.path().join("data"));
+    std::fs::create_dir_all(runtime.parent().unwrap()).unwrap();
+    std::os::unix::fs::symlink("0.0.0-test", &runtime).unwrap();
+    let e = h.b.observe(&["ps"]).await.unwrap_err();
     assert!(e.contains("cannot be inspected (ELOOP)"), "{e}");
 }

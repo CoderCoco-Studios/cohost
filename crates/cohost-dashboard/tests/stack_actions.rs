@@ -1206,6 +1206,7 @@ async fn server(plan: Option<Plan>, setup: Setup) -> Up {
         }
         let bus = FakeBus::new();
         let config = plan.clone().map(|p| stack_config(p, bin.path()));
+        common::checkout_files(&w.data);
         let options = Options {
             flags: DashboardFlags {
                 advanced: setup.advanced,

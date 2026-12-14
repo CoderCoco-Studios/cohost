@@ -169,11 +169,17 @@ test("--entries prints, for each service built from the context, the .js files a
 });
 
 // @spec DEPLOY-IMG-015
-test("--entries over the repository's own Compose file names the entry module of every service built from the root Dockerfile, in every profile", () => {
-  const compose = parseYaml(readRepo("docker-compose.yml"), { merge: true }) as { services: Record<string, { build?: { context?: string; args?: { SERVICE?: string } } }> };
-  const root = Object.entries(compose.services).filter(([, s]) => s.build?.context === ".").map(([name, s]) => ({ name, service: s.build!.args!.SERVICE! }));
-  assert.ok(root.length >= 15, `the services built from the root Dockerfile: ${root.map((r) => r.name).join(" ")}`);
-  const resolved = Object.fromEntries(Object.entries(compose.services).map(([n, s]) => [n, s.build?.context === "." ? { ...s, build: { ...s.build, context: repoRoot.replace(/\/$/, "") } } : s]));
+test("--entries over the repository's own Compose files names the entry module of every service built from the root Dockerfile, in every profile", () => {
+  // The base file with the development overlay, as a checkout runs them: the overlay gives each published-image service its build.
+  type Service = { build?: { context?: string; dockerfile?: string; args?: { SERVICE?: string } }; image?: string };
+  const compose = parseYaml(readRepo("docker-compose.yml"), { merge: true }) as { services: Record<string, Service> };
+  const overlay = parseYaml(readRepo("docker-compose.build.yml"), { merge: true }) as { services: Record<string, Service> };
+  const resolved = Object.fromEntries(Object.entries(compose.services).map(([n, s]) => {
+    const built = overlay.services[n]?.build;
+    return [n, built ? { ...s, ...overlay.services[n], build: { ...built, context: repoRoot.replace(/\/$/, "") } } : s];
+  }));
+  const root = Object.keys(overlay.services);
+  assert.ok(root.length >= 15, `the services built from the root Dockerfile: ${root.join(" ")}`);
   const got = entries(repoRoot, composeJson(repoRoot, resolved));
   for (const s of ["chat", "salience", "affect", "memory", "cortex", "voice", "tools", "avatar", "eyes", "ears", "mouth", "connector-discord"]) assert.ok(got.includes(`services/${s}/dist/index.js`), `services/${s}/dist/index.js`);
   for (const f of ["services/memory/dist/consolidate.js", "services/memory/dist/reembed.js", "services/memory/dist/reflect.js", "packages/config/dist/pull-models.js", "packages/control/dist/healthcheck.js"]) assert.ok(got.includes(f), f);

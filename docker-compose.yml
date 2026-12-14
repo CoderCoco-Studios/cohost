@@ -1,7 +1,7 @@
 # Base stack. CPU-only by default; the GPU overlay docker-compose.gpu.yml is layered on by the control plane when the
 # setting stack.gpu asks for it (control-plane CTRL-STACK-033).
 #
-#   The app (`mise run app`) is what runs Compose for the stack and its one-shots: the dashboard is not a Compose service, it
+#   The cohost app is what runs Compose for the stack and its one-shots: the dashboard is not a Compose service, it
 #   runs on the host inside the app, and its Launch, Rebuild, service and one-shot actions run Compose with `-f` for each file
 #   and a `--profile` for each optional service the settings call for (eyes, ears, mouth, discord, pocket, nemotron, kyutai;
 #   control-plane CTRL-STACK-025), writing each unit's projection first and delivering each started unit's credentials into
@@ -11,10 +11,13 @@
 # The Compose project is always cohost, whatever the directory Compose runs in (a checkout under another folder name or a
 # git worktree), so every checkout addresses the same cohost-<service>-<n> containers and cohost_<volume> volumes.
 name: cohost  # @spec DEPLOY-COMPOSE-036
-# Every built service names its image, cohost-<service>:<version> (the application images at the root package.json
-# version, the engine images at their upstream version), rather than letting Compose derive <project>-<service>, so a build
-# under any project (the smoke script's cohost-smoke included) tags the same images and the machine keeps one set.
-# @spec DEPLOY-COMPOSE-037
+# Every application service runs a published image, ghcr.io/codercoco-studios/cohost-<build>:<version>, one per SERVICE
+# build of the root Dockerfile, the version the app's own, which the app sets as COHOST_VERSION; the one-shots models,
+# consolidate, reembed and reflect run cohost-memory. The engine images built under docker/ are cohost-<service>:
+# <upstream version>-<version>. No image follows the project or the directory, so a machine keeps one set per version. A
+# checkout builds the application images itself through the development overlay docker-compose.build.yml, which the app
+# adds in the checkout layout only (control-plane CTRL-STACK-064).
+# @spec DEPLOY-COMPOSE-037, DEPLOY-COMPOSE-044, DEPLOY-COMPOSE-045
 
 # The settings every application service gets, whatever its environment: the restart policy, the command that names the
 # config directory, the host gateway, the bus dependency and the container healthcheck. A service that must hold less (tools, DEPLOY-COMPOSE-026) takes this block
@@ -123,8 +126,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # LLM, vision or embedding model fails (no restart policy: a failed run stays visible as an exited container); a hook model
   # that fails to pull is a warning, that hook then falls back to its rules. The model names come from the models projection only.
   models:  # @spec DEPLOY-COMPOSE-008, DEPLOY-COMPOSE-011
-    image: cohost-models:0.1.0
-    build: { context: ., args: { SERVICE: memory } }
+    image: ghcr.io/codercoco-studios/cohost-memory:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     command: ["node", "packages/config/dist/pull-models.js", "--config-dir", "/app/config"]  # @spec DEPLOY-COMPOSE-038
     environment:
       OLLAMA_URL: http://ollama:11434
@@ -153,9 +155,12 @@ services:  # @spec DEPLOY-COMPOSE-001
   # select that engine (control-plane CTRL-STACK-030). Each caches its weights under /root/.cache, in its own volume. None is an application service:
   # no SERVICE build argument, no x-ts-service anchor, no ./config mount. Engine servers publish on loopback only.
   tts-pocket:  # @spec DEPLOY-ENG-001, DEPLOY-ENG-004, DEPLOY-ENG-008, DEPLOY-ENG-009, DEPLOY-ENG-011, DEPLOY-ENG-012, DEPLOY-ENG-014, DEPLOY-ENG-015, DEPLOY-ENG-019
-    image: cohost-tts-pocket:4.0.1
+    image: cohost-tts-pocket:4.0.1-${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     build:
       context: https://github.com/kyutai-labs/pocket-tts.git#a922b912dfa366975294afb568d815b305acde5d   # tag v4.0.1
+      labels:
+        dev.codercoco.cohost.version: ${COHOST_VERSION}
+        org.opencontainers.image.version: ${COHOST_VERSION}
     profiles: [pocket]
     restart: unless-stopped
     # The entrypoint waits for the Pocket token the control plane delivers and exports it for this server alone
@@ -178,9 +183,12 @@ services:  # @spec DEPLOY-COMPOSE-001
       start_period: 10m
 
   stt-nemotron:  # @spec DEPLOY-ENG-002, DEPLOY-ENG-005, DEPLOY-ENG-008, DEPLOY-ENG-009, DEPLOY-ENG-011, DEPLOY-ENG-012
-    image: cohost-stt-nemotron:0.3.0
+    image: cohost-stt-nemotron:0.3.0-${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     build:
       context: docker/stt-nemotron
+      labels:
+        dev.codercoco.cohost.version: ${COHOST_VERSION}
+        org.opencontainers.image.version: ${COHOST_VERSION}
     profiles: [nemotron]
     restart: unless-stopped
     command: ["nemo-speech", "serve", "--host", "0.0.0.0", "--port", "8080", "--asr-model", "nvidia/nemotron-speech-streaming-en-0.6b"]
@@ -194,9 +202,12 @@ services:  # @spec DEPLOY-COMPOSE-001
       start_period: 10m
 
   stt-kyutai:  # @spec DEPLOY-ENG-003, DEPLOY-ENG-006, DEPLOY-ENG-008, DEPLOY-ENG-009, DEPLOY-ENG-011, DEPLOY-ENG-012
-    image: cohost-stt-kyutai:0.6.4
+    image: cohost-stt-kyutai:0.6.4-${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     build:
       context: docker/stt-kyutai
+      labels:
+        dev.codercoco.cohost.version: ${COHOST_VERSION}
+        org.opencontainers.image.version: ${COHOST_VERSION}
     profiles: [kyutai]
     restart: unless-stopped
     command: ["moshi-server", "worker", "--config", "/etc/moshi/stt.toml", "--addr", "0.0.0.0", "--port", "8080"]
@@ -214,8 +225,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # It is the one service with a data-folder mount besides logs/ and its projection.
   chat:  # @spec DEPLOY-COMPOSE-022
     <<: *ts-service
-    image: cohost-chat:0.1.0
-    build: { context: ., args: { SERVICE: chat } }
+    image: ghcr.io/codercoco-studios/cohost-chat:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/chat:/var/lib/cohost/chat
@@ -230,8 +240,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # memory owns Postgres, cortex is the only one that calls the chat LLM.
   salience:
     <<: *ts-service
-    image: cohost-salience:0.1.0
-    build: { context: ., args: { SERVICE: salience } }
+    image: ghcr.io/codercoco-studios/cohost-salience:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -242,8 +251,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   affect:
     <<: *ts-service
-    image: cohost-affect:0.1.0
-    build: { context: ., args: { SERVICE: affect } }
+    image: ghcr.io/codercoco-studios/cohost-affect:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -254,8 +262,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   memory:
     <<: *ts-service
-    image: cohost-memory:0.1.0
-    build: { context: ., args: { SERVICE: memory } }
+    image: ghcr.io/codercoco-studios/cohost-memory:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -275,8 +282,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # its volumes (logs/ and the memory unit's projection); depends_on is restated because a service's own map replaces the anchor's.
   consolidate:  # @spec DEPLOY-COMPOSE-018, DEPLOY-COMPOSE-019
     <<: *ts-service
-    image: cohost-consolidate:0.1.0
-    build: { context: ., args: { SERVICE: memory } }
+    image: ghcr.io/codercoco-studios/cohost-memory:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -297,8 +303,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # app's Re-embed action re-embeds every stored row (it delivers the credentials the run waits for). Profile `maintenance`, no redis.
   reembed:  # @spec DEPLOY-COMPOSE-021
     <<: *ts-service
-    image: cohost-reembed:0.1.0
-    build: { context: ., args: { SERVICE: memory } }
+    image: ghcr.io/codercoco-studios/cohost-memory:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -321,8 +326,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # its own user before the run, so Compose never creates it (as root).
   reflect:  # @spec DEPLOY-COMPOSE-040
     <<: *ts-service
-    image: cohost-reflect:0.1.0
-    build: { context: ., args: { SERVICE: memory } }
+    image: ghcr.io/codercoco-studios/cohost-memory:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -344,8 +348,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   cortex:
     <<: *ts-service
-    image: cohost-cortex:0.1.0
-    build: { context: ., args: { SERVICE: cortex } }
+    image: ghcr.io/codercoco-studios/cohost-cortex:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -359,8 +362,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   voice:  # @spec DEPLOY-COMPOSE-005, DEPLOY-COMPOSE-006, DEPLOY-COMPOSE-007
     <<: *ts-service
-    image: cohost-voice:0.1.0
-    build: { context: ., args: { SERVICE: voice } }
+    image: ghcr.io/codercoco-studios/cohost-voice:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -379,8 +381,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # command) and the host gateway (host-side MCP servers). It has no profile, so every `up` of the stack runs it.
   tools:  # @spec DEPLOY-COMPOSE-026, DEPLOY-COMPOSE-027
     <<: *ts-base
-    image: cohost-tools:0.1.0
-    build: { context: ., args: { SERVICE: tools } }
+    image: ghcr.io/codercoco-studios/cohost-tools:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     networks: [tools-redis]   # @spec DEPLOY-NET-002: redis by name, and nothing else of the stack
     environment:
       REDIS_URL: redis://redis:6379
@@ -395,8 +396,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # @spec DEPLOY-COMPOSE-028
   avatar:
     <<: *ts-service
-    image: cohost-avatar:0.1.0
-    build: { context: ., args: { SERVICE: avatar } }
+    image: ghcr.io/codercoco-studios/cohost-avatar:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/avatar:/var/lib/cohost/avatar
@@ -408,8 +408,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   eyes:
     <<: *ts-service
-    image: cohost-eyes:0.1.0
-    build: { context: ., args: { SERVICE: eyes } }
+    image: ghcr.io/codercoco-studios/cohost-eyes:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -421,8 +420,7 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   ears:
     <<: *ts-service
-    image: cohost-ears:0.1.0
-    build: { context: ., args: { SERVICE: ears } }
+    image: ghcr.io/codercoco-studios/cohost-ears:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     # The audio listener, on the host's loopback only: the desktop audio helper the app starts on the host, and an example client,
     # post to http://127.0.0.1:8765 (the default of ears.http.port); no other machine reaches it.
     ports: ["127.0.0.1:8765:8765"]  # @spec DEPLOY-COMPOSE-042
@@ -448,8 +446,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # No port and no volume of its own beyond its projection, logs/ and the /run/cohost tmpfs: the clip cache lives in the container's filesystem.
   mouth:  # @spec DEPLOY-COMPOSE-020
     <<: *ts-service
-    image: cohost-mouth:0.1.0
-    build: { context: ., args: { SERVICE: mouth } }
+    image: ghcr.io/codercoco-studios/cohost-mouth:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
@@ -464,8 +461,7 @@ services:  # @spec DEPLOY-COMPOSE-001
   # connections.discord.token, which reaches the connector in its credentials message (settings-store STORE-DLV-002).
   connector-discord:  # @spec DEPLOY-COMPOSE-023
     <<: *ts-service
-    image: cohost-connector-discord:0.1.0
-    build: { context: ., args: { SERVICE: connector-discord } }
+    image: ghcr.io/codercoco-studios/cohost-connector-discord:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose

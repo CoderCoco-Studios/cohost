@@ -10,7 +10,8 @@ import { composeText } from "./helpers/compose-data.js";
 
 const root = (rel: string) => fileURLToPath(new URL(`../../../${rel}`, import.meta.url));
 interface Svc {
-  build?: { context: string; args: { SERVICE: string } };
+  build?: unknown;
+  image?: string;
   command?: string[];
   restart?: string;
   profiles?: string[];
@@ -31,9 +32,9 @@ test("the consolidate service exists next to models", () => {
 });
 
 // @spec DEPLOY-COMPOSE-018
-test("consolidate builds the memory image and runs the consolidate entry point instead of the default command", () => {
-  assert.equal(svc.build?.args.SERVICE, "memory");
-  assert.equal(svc.build?.context, ".");
+test("consolidate runs the memory image and runs the consolidate entry point instead of the default command", () => {
+  assert.match(svc.image ?? "", /^ghcr\.io\/codercoco-studios\/cohost-memory:/);
+  assert.equal(svc.build, undefined);
   assert.deepEqual(svc.command, ["node", "services/memory/dist/consolidate.js", "--config-dir", "/app/config"]);
   assert.ok(existsSync(root("services/memory/src/consolidate.ts")), "the command's source exists");
   assert.equal(svc.restart, "no");
@@ -87,10 +88,10 @@ test("consolidate, models, reembed and reflect are the only services without an 
 });
 
 // @spec DEPLOY-COMPOSE-021
-test("reembed builds the memory image, runs the reembed entry point, needs postgres healthy and ollama started but no redis, and has no healthcheck", () => {
+test("reembed runs the memory image, runs the reembed entry point, needs postgres healthy and ollama started but no redis, and has no healthcheck", () => {
   const re = compose.services.reembed!;
   assert.ok(re, "reembed is a service");
-  assert.equal(re.build?.args?.SERVICE, "memory");
+  assert.match(re.image ?? "", /^ghcr\.io\/codercoco-studios\/cohost-memory:/);
   assert.deepEqual(re.command, ["node", "services/memory/dist/reembed.js", "--config-dir", "/app/config"]);
   assert.ok(existsSync(root("services/memory/src/reembed.ts")), "the command's source exists");
   assert.equal(re.restart, "no");

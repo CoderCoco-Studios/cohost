@@ -198,3 +198,56 @@ pub fn observe() -> Vec<String> {
     }
     v
 }
+
+/// The shipped files of an installed layout under `dir` (`compose/` and `docker/`), each a short stub, so the builder can write its
+/// runtime copy (CTRL-STACK-062). Written once; a second call keeps them.
+#[allow(dead_code)]
+pub fn shipped(dir: &std::path::Path) -> cohost_control::compose::ComposeFiles {
+    let dir = &dir.join("app");
+    for (rel, text) in [
+        ("compose/docker-compose.yml", "name: cohost\nservices: {}\n"),
+        ("compose/docker-compose.gpu.yml", "services: {}\n"),
+        (
+            "docker/tts-pocket/entrypoint.sh",
+            "#!/bin/sh\nexec \"$@\"\n",
+        ),
+        ("docker/stt-nemotron/Dockerfile", "FROM scratch\n"),
+        ("docker/stt-kyutai/Dockerfile", "FROM scratch\n"),
+        ("docker/stt-kyutai/stt.toml", "[x]\n"),
+    ] {
+        let path = dir.join(rel);
+        if !path.exists() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+        }
+    }
+    cohost_control::compose::ComposeFiles::installed(dir)
+}
+
+/// The runtime copy the builder writes for `data` at the test version: `runtime/0.0.0-test` (CTRL-STACK-062).
+#[allow(dead_code)]
+pub fn runtime_of(data: &std::path::Path) -> std::path::PathBuf {
+    data.join("runtime").join("0.0.0-test")
+}
+
+/// A checkout at `dir` holding stub Compose files, the development overlay and the container files, so the builder can write its
+/// runtime copy in the checkout layout (CTRL-STACK-062, CTRL-STACK-064). Written once; a second call keeps them.
+#[allow(dead_code)]
+pub fn checkout(dir: &std::path::Path) -> cohost_control::compose::ComposeFiles {
+    for (rel, text) in [
+        ("docker-compose.yml", "name: cohost\nservices: {}\n"),
+        ("docker-compose.gpu.yml", "services: {}\n"),
+        ("docker-compose.build.yml", "services: {}\n"),
+        ("docker/tts-pocket/entrypoint.sh", "#!/bin/sh\n"),
+        ("docker/stt-nemotron/Dockerfile", "FROM scratch\n"),
+        ("docker/stt-kyutai/Dockerfile", "FROM scratch\n"),
+        ("docker/stt-kyutai/stt.toml", "[x]\n"),
+    ] {
+        let path = dir.join(rel);
+        if !path.exists() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+        }
+    }
+    cohost_control::compose::ComposeFiles::checkout(dir)
+}

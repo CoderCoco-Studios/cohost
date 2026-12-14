@@ -11,7 +11,7 @@ import { composeText } from "./helpers/compose-data.js";
 const root = (rel: string) => fileURLToPath(new URL(`../../../${rel}`, import.meta.url));
 interface Svc {
   image?: string;
-  build?: { context: string; args: { SERVICE: string } };
+  build?: unknown;
   command?: string[];
   restart?: string;
   profiles?: string[];
@@ -24,7 +24,6 @@ interface Svc {
   depends_on?: Record<string, { condition: string }> | string[];
 }
 const compose = parse(composeText(readFileSync(root("docker-compose.yml"), "utf8")), { merge: true }) as { services: Record<string, Svc> };
-const version = (JSON.parse(readFileSync(root("package.json"), "utf8")) as { version: string }).version;
 const svc = compose.services.reflect!;
 const memory = compose.services.memory!;
 
@@ -32,10 +31,10 @@ const memory = compose.services.memory!;
 const sourceOf = (v: unknown): string | undefined => (typeof v === "string" ? v.split(":")[0] : (v as { source?: string }).source);
 
 // @spec DEPLOY-COMPOSE-040
-test("reflect builds the memory image under its own name, runs the reflect entry point with the projection as its config directory, and never restarts", () => {
+test("reflect runs the memory image, runs the reflect entry point with the projection as its config directory, and never restarts", () => {
   assert.ok(svc, "reflect is a service");
-  assert.deepEqual(svc.build, { context: ".", args: { SERVICE: "memory" } });
-  assert.equal(svc.image, `cohost-reflect:${version}`);
+  assert.match(svc.image ?? "", /^ghcr\.io\/codercoco-studios\/cohost-memory:/);
+  assert.equal(svc.build, undefined);
   assert.deepEqual(svc.command, ["node", "services/memory/dist/reflect.js", "--config-dir", "/app/config"]);
   assert.ok(existsSync(root("services/memory/src/reflect.ts")), "the command's source exists");
   assert.equal(svc.restart, "no");

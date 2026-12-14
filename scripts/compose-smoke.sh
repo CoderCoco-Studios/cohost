@@ -3,21 +3,25 @@
 # needs (regression guard for #6, where `pnpm prune --prod` dropped @cohost/* links and every container crash-looped).
 # Only services that need no models/credentials: redis + salience affect avatar (the dashboard runs on the host, not in Compose), then tools to check its redis-only network (DEPLOY-NET-004).
 # Each service must reach Compose health status `healthy` with restarts=0 within SMOKE_WAIT seconds (default 60).
-# A test of the base Compose file alone: every Compose command is `docker compose -p cohost-smoke -f docker-compose.yml`, run
-# directly and not by the app, so the GPU overlay, the derived profiles and the Stack settings play no part. Its
-# own project, cohost-smoke, keeps the closing `down -v` away from the owner's cohost stack and its volumes.
+# A test of the base Compose file built from the working tree: every Compose command is `docker compose -p cohost-smoke -f
+# docker-compose.yml -f docker-compose.build.yml`, run directly and not by the app, so the GPU overlay, the derived profiles and
+# the Stack settings play no part. The development overlay builds the cohost-<build>:dev images from this checkout, so the run
+# adds no images of its own. Its own project, cohost-smoke, keeps the closing `down -v` away from the owner's cohost stack and its
+# volumes.
 # Usage: scripts/compose-smoke.sh [service...]
 # @spec DEPLOY-CI-002
 set -euo pipefail
 cd "$(dirname "$0")/.."
 SERVICES=("$@"); [ ${#SERVICES[@]} -gt 0 ] || SERVICES=(salience affect avatar)
-dc() { docker compose -p cohost-smoke -f docker-compose.yml "$@"; }
+dc() { docker compose -p cohost-smoke -f docker-compose.yml -f docker-compose.build.yml "$@"; }
 
-# The data folder the Compose file mounts from is a new temporary directory, and the version is the workspace's: the app sets both
-# on every Compose command it runs, and the run sets them itself.
+# The data folder the Compose file mounts from is a new temporary directory, the source the overlay builds from is this checkout,
+# and the version is the workspace's: the app sets all three on every Compose command it runs in a checkout, and the run sets them
+# itself.
 COHOST_DATA_DIR=$(mktemp -d "${TMPDIR:-/tmp}/cohost-smoke-data.XXXXXX")
+COHOST_SOURCE_DIR=$PWD
 COHOST_VERSION=$(node -p 'require("./package.json").version')
-export COHOST_DATA_DIR COHOST_VERSION
+export COHOST_DATA_DIR COHOST_SOURCE_DIR COHOST_VERSION
 # The folders the services write to are made here, as the app makes them, so they belong to this user and not to root.
 mkdir -p "$COHOST_DATA_DIR/logs" "$COHOST_DATA_DIR/chat" "$COHOST_DATA_DIR/avatar"
 

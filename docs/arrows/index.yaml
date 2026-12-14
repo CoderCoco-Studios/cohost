@@ -555,7 +555,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "242 specs: 236 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The release workflow and its tasks are built; a real tag is the owner's to push."
+    next: "252 specs: 229 [x], 23 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006, and the hand-started release DEPLOY-REL-001, -002, -008 to -010, -012 to -021 and its tasks in DEPLOY-TOOL-005 and -009, specified and not yet built."
     drift: null
 
   docs-site:

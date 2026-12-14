@@ -109,12 +109,12 @@ Service images:
 
 ### Publishing images
 
-A release is a git tag `v<version>`, where the version is the workspace version (DEPLOY-REPO-009). A release workflow, on that tag:
+A release is a git tag `v<version>`, where the version is the workspace version (DEPLOY-REPO-009). The owner starts the release workflow by hand; it decides the version, pushes the tag and then, for that tag:
 
 1. builds each cohost service image from the root `Dockerfile` (one image per distinct build, so services that share one build share one image) and pushes it to GHCR under the organization, tagged with the version, with the repository's own token (`packages: write`). Each image carries the `org.opencontainers.image.source` label naming the repository, so its package is linked to the repository and, by the organization's package setting, takes the repository's public visibility; no token beyond the repository's own and no manual step is needed. The workflow then pulls one pushed image with no credentials and fails the release if that pull is refused;
 2. writes the pushed digests into the installed Compose file;
 3. builds the app bundle (the AppImage, with the resources folder) from that Compose file and the built UI and docs;
-4. attaches the AppImage to a GitHub Release for the tag.
+4. attaches the AppImage to a draft GitHub Release for the tag, which the owner publishes.
 
 A tag whose images fail to build or push publishes no AppImage.
 

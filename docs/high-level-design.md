@@ -444,7 +444,8 @@ Each tenet is a test a reviewer can apply to a design or a pull request.
     built in a container and shipped as an AppImage that bundles its webview
     libraries. Running an installed cohost needs none of the project's
     toolchains at all, only Docker with the Compose plugin and the NVIDIA
-    stack: the AppImage carries everything the app reads, and the service
+    stack, and no FUSE library (it runs with the AppImage's extract-and-run
+    option): the AppImage carries everything the app reads, and the service
     images are published, built by the release workflow from the same
     pinned toolchains. Reject a setup step that
     installs anything else globally (`npm install -g`, `corepack enable`, a

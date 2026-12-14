@@ -90,7 +90,7 @@ The existing data under a checkout is not migrated: cohost is pre-alpha. The own
 
 ### Compose
 
-Compose runs from a copy of its files in the data folder (below), as its project directory, with the files named relative to it. The bind mounts that point at data (`./data/logs` and the rest) name the data folder through a variable the app sets on every Compose command (for example `COHOST_DATA_DIR`), so the same Compose file works whatever the two folders are.
+Compose runs from a copy of its files in the data folder (below), as its project directory, with the files named relative to it. The bind mounts that point at data (the logs folder and the rest) name the data folder through a variable the app sets on every Compose command (for example `COHOST_DATA_DIR`), so the same Compose file works whatever the two folders are.
 
 No container mounts a path inside the resources folder. An AppImage's resources live in a mount or an unpacked cache whose path changes on every start and that the Docker daemon may not be able to read, and the stack outlives the app (DESK-PROC-005), so a container bound to the old path would break. Before every Compose command the app copies the Compose files and the container files from the resources into `<data>/runtime/<version>/` (rewriting them when that version's copy is missing or differs) and runs Compose from that copy. Build contexts are sent by the Compose client, so they are read from the copy too.
 
@@ -98,13 +98,13 @@ Service images:
 
 - **The installed Compose file names published images only**: `ghcr.io/codercoco-studios/cohost-<service>:<version>@sha256:<digest>`, one per cohost service, version and digest written in by the release workflow. It has no `build:` section for a cohost service, and Launch runs `up` without `--build` for them.
 - **The checked-in Compose file** names each cohost service's image as `ghcr.io/codercoco-studios/cohost-<service>:${COHOST_VERSION}`; the release workflow writes the installed copy with the version and the digest filled in. Only linux/amd64 images are published (the supported hosts are x86-64 with an NVIDIA GPU); another architecture is a later change.
-- **A development overlay** (`docker-compose.build.yml`, checkout only) adds the `build:` sections with the checkout as context and overrides each `image:` with a local name (`cohost-<service>:dev`), so a local build never takes the published name. The app passes it, with `--build`, only in the checkout layout. Development keeps building images from the working tree.
+- **A development overlay** (`docker-compose.build.yml`, checkout only) adds the `build:` sections with the checkout as context and overrides each `image:` with a local name (`cohost-<build>:dev`), so a local build never takes the published name. The app passes it, with `--build`, only in the checkout layout. Development keeps building images from the working tree.
 - **The three engine images built from other projects' sources** (`tts-pocket`, `stt-nemotron`, `stt-kyutai`) are not published until their licences have been checked for redistribution. Until then they are built on the user's machine from the resources' `docker/` contexts (and `tts-pocket`'s git URL), exactly as now; selecting one of those engines is the one case where an installed app builds an image. Publishing them later changes only their Compose entries.
 
 ### Launch, Rebuild and versions in an install
 
 - **Launch** in an install pulls the published images it does not have and starts the stack; the stack card reports the pull as its own phase, as it reports a build in a checkout.
-- **Rebuild** in an install pulls the published images again and recreates their containers, and builds the three locally built engine images as now. In a checkout it is unchanged.
+- **Rebuild** in an install pulls the published images again, recreates the containers whose image changed, and builds the three locally built engine images as now. In a checkout it is unchanged.
 - **A stack from another version.** The stack keeps running when the app quits (DESK-PROC-005), so after the app is updated the running containers can be of the previous version. Every cohost image carries its version as a label. When the app starts, or attaches to a running stack, and a cohost container's version differs from the app's, the stack card says so and offers Launch, which recreates the stack on the app's version. The app does not recreate it unasked.
 
 ### Publishing images

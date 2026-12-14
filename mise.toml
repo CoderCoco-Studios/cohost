@@ -286,6 +286,40 @@ description = "Unpack build/app/cohost-<version>-x86_64.AppImage and check its r
 dir = "{{config_root}}"
 run = 'node scripts/app-bundle-check.mjs "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"'
 
+# ------------------------------------------------------------------------------------------ release
+# The release's steps (.github/workflows/release.yml runs them in order for a `v*` tag, and as a dry run on a pull request that changes
+# what a release builds from). Each is one step of scripts/release.mjs; see that file for what it reads and writes.
+
+[tasks."release:version"]
+description = "Fail unless GITHUB_REF_NAME is v followed by package.json's version"
+# @spec DEPLOY-REL-002
+dir = "{{config_root}}"
+run = "node scripts/release.mjs version"
+
+[tasks."release:images"]
+description = "Build each application image for linux/amd64, push it unless COHOST_RELEASE_PUSH=0, and write build/release/digests.json"
+# @spec DEPLOY-REL-003, DEPLOY-REL-004, DEPLOY-REL-005
+dir = "{{config_root}}"
+run = "node scripts/release.mjs images"
+
+[tasks."release:check-pull"]
+description = "Check that every pushed image pulls with no credential, as a user's Launch pulls it"
+# @spec DEPLOY-REL-006
+dir = "{{config_root}}"
+run = "node scripts/release.mjs check-pull"
+
+[tasks."release:compose"]
+description = "Write build/release/docker-compose.yml with every application image pinned by version and digest"
+# @spec DEPLOY-REL-007
+dir = "{{config_root}}"
+run = "node scripts/release.mjs compose"
+
+[tasks."release:prune"]
+description = "Remove the image build cache and every local image, to free the disk before the AppImage build"
+# @spec DEPLOY-REL-011
+dir = "{{config_root}}"
+run = "node scripts/release.mjs prune"
+
 [tasks.app]
 description = "Start cohost: build the UI, the docs, the desktop audio helper and (when out of date) the desktop app, then run it (the dashboard in a native window): --host <address> and --advanced"
 # Builds the dashboard UI, the docs site and the desktop audio helper first (a failed UI build stops here with its status, a failed docs or

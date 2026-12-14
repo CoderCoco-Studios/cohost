@@ -1,7 +1,8 @@
 #!/bin/sh
 # Builds the desktop app as an AppImage; runs inside the container of docker/app-build/Dockerfile, started by `mise run app:build` as the
-# caller's user with the checkout read-only at /work, build/app writable below it and the cache directory at /cache. It is the one script that
-# runs `cargo` itself (the image has no mise; DEPLOY-TOOL-013) and writes build/app/cohost.AppImage
+# caller's user with the checkout read-only at /work, build/app writable below it and the cache directory at /cache. With
+# scripts/app-bundle-in-container.sh it is one of the two scripts that run `cargo` themselves (the image has no mise; DEPLOY-TOOL-013); it
+# writes build/app/cohost.AppImage
 # (desktop-app DESK-BLD-001, DESK-BLD-002, DESK-BLD-007, DESK-BLD-009, DESK-BLD-012).
 # @spec DESK-BLD-001, DESK-BLD-002, DESK-BLD-007, DESK-BLD-009, DESK-BLD-012
 set -eu

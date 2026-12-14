@@ -254,6 +254,38 @@ docker run --rm --user "$(id -u):$(id -g)" --env HOME=/cache/home \
 test -f build/app/cohost.AppImage
 '''
 
+[tasks."app:bundle"]
+description = "Build the installed app's AppImage with its resources: build/app/cohost-<version>-x86_64.AppImage"
+# Builds the UI and the docs site, stages them with the seed files, the Compose file COHOST_BUNDLE_COMPOSE names (default
+# build/release/docker-compose.yml, which `release:compose` writes) and the engines' container files into build/app/resources
+# (scripts/app-bundle-stage.mjs), then builds the AppImage in the same container as `app:build`, which also builds the desktop audio helper
+# and bundles both (scripts/app-bundle-in-container.sh). Any failure stops the task: an installed app is never built with a part missing.
+# @spec DESK-BLD-023, DESK-BLD-024
+dir = "{{config_root}}"
+run = [
+  "mise run build:ui",
+  "mise run docs:build",
+  "node scripts/app-bundle-stage.mjs",
+  '''
+set -eu
+name="cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"
+tag="cohost-app-build:$(sha256sum docker/app-build/Dockerfile | cut -c1-16)"
+docker image inspect "$tag" >/dev/null 2>&1 || docker build --tag "$tag" docker/app-build
+mkdir -p build/app/cache
+docker run --rm --user "$(id -u):$(id -g)" --env HOME=/cache/home \
+  --volume "$PWD:/work:ro" --volume "$PWD/build/app:/work/build/app" --volume "$PWD/build/app/cache:/cache" --workdir /work \
+  "$tag" scripts/app-bundle-in-container.sh "$name"
+test -f "build/app/$name"
+''',
+]
+
+# Unpacks the installed app's AppImage and checks that every resource and the helper is where the installed layout looks for it.
+# @spec DESK-BLD-025
+[tasks."app:bundle:check"]
+description = "Unpack build/app/cohost-<version>-x86_64.AppImage and check its resources, its helper and its digest-pinned images"
+dir = "{{config_root}}"
+run = 'node scripts/app-bundle-check.mjs "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"'
+
 [tasks.app]
 description = "Start cohost: build the UI, the docs, the desktop audio helper and (when out of date) the desktop app, then run it (the dashboard in a native window): --host <address> and --advanced"
 # Builds the dashboard UI, the docs site and the desktop audio helper first (a failed UI build stops here with its status, a failed docs or

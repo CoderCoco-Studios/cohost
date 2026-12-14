@@ -39,6 +39,8 @@ const PATHS = [
 ];
 /** `W/"<size>-<mtime>"` with the time masked: the size is the content's, the time is the copy's. */
 const maskEtag = (values: string[]): string[] => values.map((v) => v.replace(/^(W\/)?"([0-9a-f]+)-[0-9a-f]+"$/, '$1"$2-*"'));
+/** The page's policy (DASH-SRV-HTTP-025) with the run's own port and the built page's script hashes masked, so a rebuilt UI or another port records the same answer. */
+const maskPolicy = (values: string[]): string[] => values.map((v) => v.replace(/ws:\/\/127\.0\.0\.1:\d+/g, "ws://127.0.0.1:*").replace(/'sha256-[A-Za-z0-9+/=]+'/g, "'sha256-*'"));
 /** What a GET sent as `content-length` and what was recorded for it, by listener, credentials and path: a HEAD's length is that of the GET's body. */
 const getLengths = new Map<string, { sent: string; shown: string }>();
 /**
@@ -84,7 +86,7 @@ conformance("the route matrix", {}, (server) => {
             if (method === "HEAD") assert.equal(r.body.length, 0, `${listener} HEAD ${path}: a HEAD answer carries no body`);
             const key = `${listener} ${auth ? "token" : "none"} ${method} ${path}`;
             lengthOk(key, r, method, `${listener} ${auth} ${path}`);
-            const seen = [r.status, ...HEADERS.map((h) => (h === "etag" ? maskEtag(r.all(h)) : r.all(h))), text];
+            const seen = [r.status, ...HEADERS.map((h) => (h === "etag" ? maskEtag(r.all(h)) : h === "content-security-policy" ? maskPolicy(r.all(h)) : r.all(h))), text];
             try { sameAsRecorded(key, seen); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 40).join(" | ")}`); }
           }
         }
@@ -127,7 +129,7 @@ conformance("the route matrix in config recovery mode", { recovery: "invalid-set
           if (method === "HEAD") assert.equal(r.body.length, 0, `recovery HEAD ${path}: a HEAD answer carries no body`);
           const key = `recovery ${auth ? "token" : "none"} ${method} ${path}`;
           lengthOk(key, r, method, `recovery ${auth} ${path}`);
-          try { sameAsRecorded(key, [r.status, ...HEADERS.map((h) => (h === "etag" ? maskEtag(r.all(h)) : r.all(h))), text]); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 40).join(" | ")}`); }
+          try { sameAsRecorded(key, [r.status, ...HEADERS.map((h) => (h === "etag" ? maskEtag(r.all(h)) : h === "content-security-policy" ? maskPolicy(r.all(h)) : r.all(h))), text]); } catch (e) { different.push(`${key}: ${(e as Error).message.split("\n").slice(0, 40).join(" | ")}`); }
         }
       }
     }

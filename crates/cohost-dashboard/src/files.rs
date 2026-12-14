@@ -259,6 +259,74 @@ fn escape_html(s: &str) -> String {
 
 // -------------------------------------------------------------------------------------------------------------------- the UI
 
+/// The page's Content-Security-Policy (DASH-SRV-HTTP-025): its own origin for scripts, styles, frames and fetches, each inline
+/// script of the page by its SHA-256 hash, WebSockets to the host the page was asked for, and `data:` and `blob:` for images and
+/// media only. The app's window loads the page from this server, so this header is the policy it runs under (desktop-app
+/// DESK-WV-003), and a browser gets the same one.
+// @spec DASH-SRV-HTTP-025
+fn page_policy(page: &str, headers: &HeaderMap) -> String {
+    use base64::Engine;
+    use sha2::Digest;
+    let hashes: String = inline_scripts(page)
+        .into_iter()
+        .map(|script| {
+            let digest = sha2::Sha256::digest(script.as_bytes());
+            format!(
+                " 'sha256-{}'",
+                base64::engine::general_purpose::STANDARD.encode(digest)
+            )
+        })
+        .collect();
+    // Only a plain host and port is written into the policy: anything else could add sources of its own.
+    let socket = headers
+        .get(axum::http::header::HOST)
+        .and_then(|h| h.to_str().ok())
+        .filter(|h| {
+            !h.is_empty()
+                && h.bytes()
+                    .all(|b| b.is_ascii_alphanumeric() || b".-:[]".contains(&b))
+        })
+        .map(|h| format!(" ws://{h}"))
+        .unwrap_or_default();
+    format!(
+        "default-src 'none'; script-src 'self'{hashes}; style-src 'self'; frame-src 'self'; connect-src 'self'{socket}; img-src 'self' data: blob:; media-src 'self' data: blob:"
+    )
+}
+
+/// The text of each `<script>` element of `page` that has no `src` attribute, in page order. Tag and attribute names match in
+/// any case, as HTML reads them.
+fn inline_scripts(page: &str) -> Vec<&str> {
+    let lower = page.to_ascii_lowercase();
+    let mut out = Vec::new();
+    let mut at = 0;
+    while let Some(i) = lower[at..].find("<script") {
+        let open = at + i;
+        let name_end = open + "<script".len();
+        // `<scripts>` or `<script-x>` is another element.
+        if !lower[name_end..].starts_with(|c: char| c == '>' || c.is_ascii_whitespace() || c == '/')
+        {
+            at = name_end;
+            continue;
+        }
+        let Some(gt) = lower[name_end..].find('>') else {
+            break;
+        };
+        let attrs = &lower[name_end..name_end + gt];
+        let body_start = name_end + gt + 1;
+        let Some(close) = lower[body_start..].find("</script") else {
+            break;
+        };
+        let has_src = attrs
+            .split(|c: char| c.is_ascii_whitespace() || c == '/')
+            .any(|a| a == "src" || a.starts_with("src="));
+        if !has_src {
+            out.push(&page[body_start..body_start + close]);
+        }
+        at = body_start + close;
+    }
+    out
+}
+
 /// The UI's own requests: `GET /` and `GET`/`HEAD` for `/assets/*` and `/favicon.svg`. `None` for anything else.
 // @spec DASH-SRV-HTTP-001, DASH-SRV-BUILD-003, DASH-SRV-BUILD-004, DASH-SRV-BUILD-005
 pub fn handle_ui(
@@ -291,6 +359,7 @@ pub fn handle_ui(
                 .into_bytes(),
             Err(e) => return Some(Err(Fail::io(&e, "open", &index))),
         };
+        let policy = page_policy(&String::from_utf8_lossy(&page), headers);
         return Some(send(
             false,
             StatusCode::OK,
@@ -298,6 +367,7 @@ pub fn handle_ui(
                 ("content-type", HTML.into()),
                 ("cache-control", "no-cache".into()),
                 ("content-length", page.len().to_string()),
+                ("content-security-policy", policy),
             ],
             page,
         ));

@@ -371,3 +371,82 @@ async fn a_file_that_cannot_be_read_is_a_500_whose_body_is_the_error_text_node_p
         )
     );
 }
+
+/// The policy `GET /` must carry for `host`, with `hashes` the `'sha256-…'` sources of the page's inline scripts.
+fn page_policy(hashes: &str, host: &str) -> String {
+    format!(
+        "default-src 'none'; script-src 'self'{hashes}; style-src 'self'; frame-src 'self'; connect-src 'self' ws://{host}; img-src 'self' data: blob:; media-src 'self' data: blob:"
+    )
+}
+
+fn sha256_source(script: &str) -> String {
+    use base64::Engine;
+    use sha2::Digest;
+    let digest = sha2::Sha256::digest(script.as_bytes());
+    format!(
+        " 'sha256-{}'",
+        base64::engine::general_purpose::STANDARD.encode(digest)
+    )
+}
+
+// @spec DASH-SRV-HTTP-025
+#[tokio::test]
+async fn get_slash_carries_the_page_policy_allowing_each_inline_script_by_its_hash_and_websockets_to_the_requested_host()
+ {
+    let dir = tempfile::tempdir().unwrap();
+    let ui = dir.path().join("dist-ui");
+    std::fs::create_dir_all(&ui).unwrap();
+    let theme =
+        "\n      try { document.documentElement.dataset.theme = \"dark\"; } catch (e) {}\n    ";
+    let other = "window.x = 1;";
+    std::fs::write(
+        ui.join("index.html"),
+        format!(
+            r#"<!doctype html><title>__COHOST_NAME__</title><script>{theme}</script><script type="module" crossorigin src="/assets/index-abc.js"></script><SCRIPT data-x="1">{other}</SCRIPT>"#
+        ),
+    )
+    .unwrap();
+    let s = serve_named(&ui, "Coco", dir).await;
+
+    let r = get(s.port, "/").await;
+    assert_eq!(r.status, 200);
+    let hashes = format!("{}{}", sha256_source(theme), sha256_source(other));
+    assert_eq!(
+        r.header("content-security-policy"),
+        Some(page_policy(&hashes, &format!("127.0.0.1:{}", s.port)))
+    );
+
+    // The WebSocket source follows the Host the page was asked for, so the LAN listener's page reaches its own socket.
+    let lan_port = s.listeners.lan_addr.port();
+    let lan = get(lan_port, "/?sink=1").await;
+    assert_eq!(
+        lan.header("content-security-policy"),
+        Some(page_policy(&hashes, &format!("127.0.0.1:{lan_port}")))
+    );
+
+    // A page with no inline script names no hash.
+    std::fs::write(s.ui.join("index.html"), INDEX).unwrap();
+    assert_eq!(
+        get(s.port, "/").await.header("content-security-policy"),
+        Some(page_policy("", &format!("127.0.0.1:{}", s.port)))
+    );
+}
+
+// @spec DASH-SRV-HTTP-025
+#[tokio::test]
+async fn the_page_policy_names_no_websocket_host_that_is_not_a_plain_host_and_port() {
+    let s = built("Coco").await;
+    let r = raw(
+        s.port,
+        "GET",
+        "/",
+        &[("Host", "localhost:1; script-src *")],
+        b"",
+    )
+    .await;
+    if r.status == 200 {
+        let p = r.header("content-security-policy").unwrap();
+        assert!(!p.contains("script-src *"), "{p}");
+        assert!(p.contains("connect-src 'self';"), "{p}");
+    }
+}

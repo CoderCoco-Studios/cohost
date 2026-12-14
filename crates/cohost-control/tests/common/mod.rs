@@ -229,3 +229,25 @@ pub fn shipped(dir: &std::path::Path) -> cohost_control::compose::ComposeFiles {
 pub fn runtime_of(data: &std::path::Path) -> std::path::PathBuf {
     data.join("runtime").join("0.0.0-test")
 }
+
+/// A checkout at `dir` holding stub Compose files, the development overlay and the container files, so the builder can write its
+/// runtime copy in the checkout layout (CTRL-STACK-062, CTRL-STACK-064). Written once; a second call keeps them.
+#[allow(dead_code)]
+pub fn checkout(dir: &std::path::Path) -> cohost_control::compose::ComposeFiles {
+    for (rel, text) in [
+        ("docker-compose.yml", "name: cohost\nservices: {}\n"),
+        ("docker-compose.gpu.yml", "services: {}\n"),
+        ("docker-compose.build.yml", "services: {}\n"),
+        ("docker/tts-pocket/entrypoint.sh", "#!/bin/sh\n"),
+        ("docker/stt-nemotron/Dockerfile", "FROM scratch\n"),
+        ("docker/stt-kyutai/Dockerfile", "FROM scratch\n"),
+        ("docker/stt-kyutai/stt.toml", "[x]\n"),
+    ] {
+        let path = dir.join(rel);
+        if !path.exists() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+        }
+    }
+    cohost_control::compose::ComposeFiles::checkout(dir)
+}

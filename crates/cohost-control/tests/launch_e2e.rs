@@ -182,7 +182,8 @@ async fn launch_brings_a_health_checked_container_to_running_and_healthy_and_sto
         runtime: ComposeRuntimeOptions {
             compose: ComposeBuilderOptions {
                 exec: ProcessExec::default(),
-                files: common::shipped(&dir.clone()),
+                // The checkout layout over the one-container project: the overlay and the container files are stubs it never uses.
+                files: common::checkout(&dir),
                 data_dir: dir.clone().join("data"),
                 version: "0.0.0-test".into(),
                 env: env.clone(),

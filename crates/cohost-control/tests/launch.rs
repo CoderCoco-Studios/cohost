@@ -9,7 +9,7 @@ use cohost_control::exec::{Exec, ExecError, ExecOptions, ExecOutput, OutputStrea
 use cohost_control::provision::{BoxFuture, NoProvision, Prepared, Provisioner};
 use cohost_control::runtime::ComposeRuntimeOptions;
 use cohost_control::stack::{Clock, StackController, StackControllerOptions};
-use common::{NoGpu, base, observe};
+use common::{NoGpu, checkout_base as base, checkout_observe as observe};
 use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -106,6 +106,12 @@ struct Opts {
     nvidia: Arc<Mutex<bool>>,
     /// Callbacks that panic, as a bug in a caller's progress code would.
     panic_callbacks: bool,
+    /// The installed layout, which pulls; the checkout layout otherwise.
+    installed: bool,
+    /// Text the pull prints on standard error before it fails.
+    pull_fail: Option<String>,
+    /// Chunks the pull prints, with their stream.
+    pull_output: Vec<(String, OutputStream)>,
 }
 
 impl Default for Opts {
@@ -119,6 +125,9 @@ impl Default for Opts {
             env: vec![("BASE", "1")],
             nvidia: Arc::new(Mutex::new(false)),
             panic_callbacks: false,
+            installed: false,
+            pull_fail: None,
+            pull_output: vec![],
         }
     }
 }
@@ -149,6 +158,7 @@ fn build_fake(o: &Opts) -> (Fake, Arc<Mutex<Vec<Call>>>) {
         o.up_output.clone(),
         o.nvidia.clone(),
     );
+    let (pull_fail, pull_output) = (o.pull_fail.clone(), o.pull_output.clone());
     let script: Arc<Script> = Arc::new(move |_file, args, opts| {
         let has = |s: &str| args.iter().any(|a| a == s);
         if args.first().map(String::as_str) == Some("info") {
@@ -175,6 +185,24 @@ fn build_fake(o: &Opts) -> (Fake, Arc<Mutex<Vec<Call>>>) {
                     ..ExecError::new("exit 1")
                 }),
             };
+        }
+        if has("pull") {
+            if let Some(f) = &opts.on_output {
+                for (c, s) in &pull_output {
+                    f(c, *s);
+                }
+            }
+            if let Some(why) = &pull_fail {
+                if let Some(f) = &opts.on_output {
+                    f(&format!("{why}\n"), OutputStream::Stderr);
+                }
+                return Err(ExecError {
+                    stderr: format!("{why}\n"),
+                    code: Some(1),
+                    ..ExecError::new("exit 1")
+                });
+            }
+            return Ok(ExecOutput::default());
         }
         if has("up") {
             if let Some(f) = &opts.on_output {
@@ -222,11 +250,16 @@ fn harness_with<S: StackReader + Send + Sync + 'static>(o: Opts, observe_reader:
     let clock = Arc::new(FakeClock::default());
     let (p, e) = (phases.clone(), events.clone());
     let panic_callbacks = o.panic_callbacks;
+    let files = if o.installed {
+        common::shipped(cwd.path())
+    } else {
+        common::checkout(&cwd.path().join("ws"))
+    };
     let stack = StackController::new(StackControllerOptions {
         runtime: ComposeRuntimeOptions {
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
-                files: common::shipped(cwd.path()),
+                files,
                 data_dir: cwd.path().to_path_buf().join("data"),
                 version: "0.0.0-test".into(),
                 env: o
@@ -286,6 +319,8 @@ fn kinds(h: &[Call]) -> Vec<&'static str> {
         .map(|c| {
             if c.args.iter().any(|a| a == "rm") {
                 "rm"
+            } else if c.args.iter().any(|a| a == "pull") {
+                "pull"
             } else if is_up(c) {
                 "up"
             } else if c.args.iter().any(|a| a == "ps") {
@@ -322,12 +357,14 @@ async fn launch_reports_compose_build_runs_the_streamed_up_in_start_scope_with_a
     );
     assert_eq!(calls[1].timeout_ms, Some(30 * 60_000));
     let data = h.cwd.path().join("data").display().to_string();
+    let ws = h.cwd.path().join("ws").display().to_string();
     assert_eq!(
         calls[1].env,
         [
             ("BASE", "1"),
             ("COHOST_DATA_DIR", data.as_str()),
             ("COHOST_ISOLATION", ""),
+            ("COHOST_SOURCE_DIR", &ws),
             ("COHOST_VERSION", "0.0.0-test"),
             ("KOKORO_IMAGE", ""),
             ("SPEACHES_IMAGE", "")
@@ -803,7 +840,10 @@ async fn launch_and_rebuild_detect_the_gpu_again_under_auto_and_other_commands_r
 #[tokio::test]
 async fn a_dot_env_in_the_runtime_copy_fails_every_action_with_exactly_the_detail_running_nothing()
 {
-    let h = harness(Opts::default());
+    let h = harness(Opts {
+        installed: true,
+        ..Default::default()
+    });
     let runtime = common::runtime_of(&h.cwd.path().join("data"));
     std::fs::create_dir_all(&runtime).unwrap();
     let env_file = runtime.join(".env");
@@ -1149,5 +1189,172 @@ async fn a_callback_that_panics_does_not_fail_the_action_or_hide_later_lines() {
     assert!(
         failing.stack.stop_all().await.ok,
         "the other actions report phases too"
+    );
+}
+
+// ---- the installed layout
+
+fn installed() -> Opts {
+    Opts {
+        installed: true,
+        ..Default::default()
+    }
+}
+
+fn installed_prefix() -> Vec<String> {
+    common::base()
+}
+
+// @spec CTRL-STACK-065, CTRL-STACK-002
+#[tokio::test]
+async fn an_installed_launch_pulls_what_is_missing_then_runs_up_without_build() {
+    let h = harness(installed());
+    let r = h.stack.launch().await;
+    assert!(r.ok, "{:?}", r.detail);
+    let calls = h.calls.lock().unwrap().clone();
+    assert_eq!(kinds(&calls)[..3], ["ps", "pull", "up"]);
+    assert_eq!(
+        calls[1].args,
+        with(
+            installed_prefix(),
+            &[
+                "--progress",
+                "json",
+                "pull",
+                "--ignore-buildable",
+                "--policy",
+                "missing"
+            ]
+        )
+    );
+    assert_eq!(calls[1].timeout_ms, Some(30 * 60_000));
+    assert_eq!(
+        calls[2].args,
+        with(
+            installed_prefix(),
+            &["--progress", "json", "up", "-d", "--remove-orphans"]
+        )
+    );
+    assert!(!calls[1].env.contains_key("COHOST_SOURCE_DIR"));
+    assert_eq!(
+        *h.phases.lock().unwrap(),
+        [
+            ("launch", "pulling"),
+            ("launch", "compose-build"),
+            ("launch", "waiting")
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+}
+
+// @spec CTRL-STACK-065
+#[tokio::test]
+async fn a_checkout_launch_runs_no_pull() {
+    let h = harness(Opts::default());
+    assert!(h.stack.launch().await.ok);
+    assert!(!kinds(&h.calls.lock().unwrap()).contains(&"pull"));
+    assert!(!h.phases.lock().unwrap().iter().any(|(_, p)| p == "pulling"));
+}
+
+// @spec CTRL-STACK-065, CTRL-STACK-002
+#[tokio::test]
+async fn a_failing_pull_is_not_ok_with_its_compose_error_and_runs_no_up() {
+    let h = harness(Opts {
+        pull_output: vec![chunk(
+            "{\"error\":true,\"message\":\"denied\\nmanifest unknown \"}\n",
+            OutputStream::Stderr,
+        )],
+        pull_fail: Some("exit".into()),
+        ..installed()
+    });
+    let r = h.stack.launch().await;
+    assert_eq!(
+        (r.ok, r.detail.as_deref()),
+        (false, Some("manifest unknown"))
+    );
+    assert_eq!(kinds(&h.calls.lock().unwrap()), ["ps", "pull"]);
+}
+
+// @spec CTRL-STACK-066
+#[tokio::test]
+async fn an_installed_rebuild_pulls_every_image_again_then_builds_the_engines_with_up() {
+    let h = harness(installed());
+    assert!(h.stack.rebuild().await.ok);
+    let calls = h.calls.lock().unwrap().clone();
+    let pull = calls
+        .iter()
+        .find(|c| c.args.iter().any(|a| a == "pull"))
+        .unwrap();
+    assert_eq!(
+        pull.args,
+        with(
+            installed_prefix(),
+            &[
+                "--progress",
+                "json",
+                "pull",
+                "--ignore-buildable",
+                "--policy",
+                "always"
+            ]
+        )
+    );
+    assert_eq!(pull.timeout_ms, Some(30 * 60_000));
+    let up = calls.iter().find(|c| is_up(c)).unwrap();
+    assert_eq!(
+        up.args,
+        with(
+            installed_prefix(),
+            &[
+                "--progress",
+                "json",
+                "up",
+                "-d",
+                "--build",
+                "--remove-orphans"
+            ]
+        )
+    );
+    assert_eq!(
+        *h.phases.lock().unwrap(),
+        [
+            ("rebuild", "pulling"),
+            ("rebuild", "compose-build"),
+            ("rebuild", "waiting")
+        ]
+        .map(|(a, b)| (a.to_string(), b.to_string()))
+    );
+}
+
+// @spec CTRL-STACK-020, CTRL-STACK-038, CTRL-STACK-039
+#[tokio::test]
+async fn each_line_of_the_pull_reaches_the_output_callback_decoded_and_an_overlong_one_is_dropped()
+{
+    let long = "x".repeat(1_048_577);
+    let h = harness(Opts {
+        pull_output: vec![
+            chunk(
+                "{\"id\":\"Image ghcr.io/o/cohost-chat:1.0.0\",\"status\":\"Working\",",
+                OutputStream::Stderr,
+            ),
+            chunk("\"text\":\"Pulling\"}\r\nplain\n", OutputStream::Stderr),
+            chunk("out\n", OutputStream::Stdout),
+            chunk(&long, OutputStream::Stderr),
+        ],
+        ..installed()
+    });
+    assert!(h.stack.launch().await.ok);
+    let events = h.events.lock().unwrap().clone();
+    assert_eq!(
+        events,
+        [
+            json!({"type": "compose", "id": "Image ghcr.io/o/cohost-chat:1.0.0", "status": "Working", "text": "Pulling"}),
+            json!({"type": "text", "stream": "stderr", "line": "plain"}),
+            json!({"type": "text", "stream": "stdout", "line": "out"}),
+            json!({"type": "text", "stream": "stderr", "line": "[output line of 1048577 characters dropped]"}),
+        ]
+        .into_iter()
+        .map(|e| ("launch".to_string(), e))
+        .collect::<Vec<_>>()
     );
 }

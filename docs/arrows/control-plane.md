@@ -4,7 +4,7 @@ Service manifest, heartbeat contract and health derivation, start/stop/restart c
 
 ## Status
 
-**MAPPED.** 159 specs: 146 `[x]`, 11 `[ ]`, 2 `[D]`. Of the `[x]` lines, 2 are retired numbers that specify nothing: CTRL-RUNTIME-015 and CTRL-STACK-019. The gaps are the installed layout's Launch and Rebuild and the version check of the installed-app decision ([decision](../decisions/installed-app.md)): the pull and its progress (CTRL-STACK-020, -038, -039, -065, -066, -069), `--build` in the checkout layout only (CTRL-STACK-002, -013), the version labels in the status (CTRL-STACK-067, -068), and the end-to-end launch test that follows them (CTRL-STACK-015). The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
+**MAPPED.** 159 specs: 157 `[x]`, 0 `[ ]`, 2 `[D]`. Of the `[x]` lines, 2 are retired numbers that specify nothing: CTRL-RUNTIME-015 and CTRL-STACK-019. The installed layout's Launch and Rebuild and the version check of the installed-app decision ([decision](../decisions/installed-app.md)) are implemented: the pull and its progress (CTRL-STACK-020, -038, -039, -065, -066, -069), `--build` in the checkout layout and on an installed Rebuild (CTRL-STACK-002, -013, -066), the version labels in the status (CTRL-STACK-067, -068) and the end-to-end launch test in the checkout layout, which runs only where a Docker daemon is reachable (CTRL-STACK-015). The deferred lines are CTRL-LAT-009 and CTRL-LAT-010.
 
 The behavior is the crate's, and the dashboard server runs it: the lifecycle lock it takes is the Rust one, with the advisory lock on the data directory (CTRL-LOCK-005, `crates/cohost-control/tests/lock.rs`). A spec's test pointer names a Rust test, except the container healthcheck's and the Compose file's, whose tests are TypeScript. `packages/control` still holds the TypeScript implementation and the command line beside the healthcheck and the unit runner; they are deleted with the code change that follows this design ([native-core](native-core.md)), and so is the crate's copy of the health test (`healthcheck.rs`, of which the `waiting for credentials` constant stays).
 
@@ -33,7 +33,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 - docs/intent/control-plane/control-plane-design.md
 
 ### EARS
-- docs/intent/control-plane/control-plane-specs.md (159 specs, prefix `CTRL`: 146 `[x]`, 11 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` mise task)
+- docs/intent/control-plane/control-plane-specs.md (159 specs, prefix `CTRL`: 157 `[x]`, 0 `[ ]`, 2 `[D]`; CTRL-LAT-030 and -031 name the `perf:baseline` mise task)
 
 ### Tests
 - crates/cohost-control/tests/: manifest.rs, runtime.rs, provision.rs, provision_files.rs, store_source.rs, controller.rs, bus_link.rs, compose.rs, runtime_copy.rs, docker.rs, stack.rs, launch.rs, process.rs, lines.rs, build_events.rs, build_progress.rs, build_terminal.rs (the last four over the captured Compose output in `crates/cohost-control/tests/fixtures/compose-json/`), lock.rs, gate.rs, stack_scope.rs, health.rs, latency.rs
@@ -70,7 +70,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 | Service manifest | CTRL-MANIFEST-001 to CTRL-MANIFEST-007 | 7 | 7 | 0 | 0 |
 | Runtime adapters | CTRL-RUNTIME-001 to -004, CTRL-RUNTIME-009 to -023 | 19 | 19 | 0 | 0 |
 | Controller guards and orchestration | CTRL-GUARD-001, -003 to -008 | 7 | 7 | 0 | 0 |
-| Stack controller | CTRL-STACK-001 to CTRL-STACK-069 | 69 | 58 | 0 | 11 |
+| Stack controller | CTRL-STACK-001 to CTRL-STACK-069 | 69 | 69 | 0 | 0 |
 | Lifecycle lock | CTRL-LOCK-001 to CTRL-LOCK-005 | 5 | 5 | 0 | 0 |
 | Control configuration | CTRL-CONFIG-001 to CTRL-CONFIG-003 | 3 | 3 | 0 | 0 |
 | Health derivation | CTRL-HEALTH-001 to CTRL-HEALTH-011 | 11 | 11 | 0 | 0 |
@@ -80,7 +80,7 @@ The behavior is the crate's, and the dashboard server runs it: the lifecycle loc
 | Early-reply latency | CTRL-LAT-018 to CTRL-LAT-033 | 16 | 16 | 0 | 0 |
 | Streamed-line latency | CTRL-LAT-015 to CTRL-LAT-017 | 3 | 3 | 0 | 0 |
 
-**Summary:** 159 specs: 146 implemented (2 of them retired numbers), 11 gaps (the installed layout's pull, `--build` in the checkout only, the version labels and the end-to-end launch test: CTRL-STACK-002, -013, -015, -020, -038, -039, -065 to -069), 2 deferred (CTRL-LAT-009, -010). `node scripts/lid-check.mjs` finds no reverse orphans.
+**Summary:** 159 specs: 157 implemented (2 of them retired numbers), 0 gaps, 2 deferred (CTRL-LAT-009, -010). `node scripts/lid-check.mjs` finds no reverse orphans.
 
 ## Key Findings
 

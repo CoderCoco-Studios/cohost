@@ -213,7 +213,9 @@ async fn before_any_probe_the_snapshot_says_docker_is_unavailable_and_nothing_ha
     let names: Vec<&String> = s.as_object().unwrap().keys().collect();
     assert_eq!(
         names,
-        ["state", "docker", "bus", "action", "last", "services"],
+        [
+            "state", "docker", "bus", "action", "last", "services", "version"
+        ],
         "no derived member without a derivation, and the members in Node's order"
     );
 }
@@ -1528,7 +1530,7 @@ fn ps_rows() -> Value {
     ])
 }
 
-const INSPECT: &str = "cortex 3 [\"A=b\",\"COHOST_ISOLATION=\"]\navatar 0 [\"COHOST_ISOLATION={\\\"AVATAR_DRIVER\\\":\\\"null\\\"}\"]\n";
+const INSPECT: &str = "cortex 3 \"\" [\"A=b\",\"COHOST_ISOLATION=\"]\navatar 0 \"\" [\"COHOST_ISOLATION={\\\"AVATAR_DRIVER\\\":\\\"null\\\"}\"]\n";
 
 // ------------------------------------------------------------------------------------------------------------------ the server
 
@@ -1843,7 +1845,7 @@ async fn a_probe_that_reads_restart_counts_changes_the_snapshot_once_and_never_w
             return Ok("{}".into());
         }
         if args.first().map(String::as_str) == Some("inspect") {
-            return Ok("cortex 3 [\"COHOST_ISOLATION=\"]\n".into());
+            return Ok("cortex 3 \"\" [\"COHOST_ISOLATION=\"]\n".into());
         }
         if has("-q") {
             return Ok(format!("{id}\n"));
@@ -2021,4 +2023,52 @@ async fn the_stack_interface_of_a_server_with_none_reports_what_an_unprobed_stac
 /// Compiles only while `StackSource` is what the service implements (DSRV-STK-004).
 fn _is_a_stack_source(s: Arc<StackService>) -> Arc<dyn StackSource> {
     s
+}
+
+// @spec DASH-HOST-STACK-029
+#[tokio::test]
+async fn the_snapshot_names_the_apps_version_and_the_stacks_only_when_a_container_carries_another()
+{
+    let app = env!("CARGO_PKG_VERSION");
+    let with = |id: &str, service: &str, v: Option<&str>| ContainerStatus {
+        id: Some(id.into()),
+        version: v.map(String::from),
+        ..container(service, "running")
+    };
+    let (svc, _ops, _bus) = service(status(vec![
+        with("aaaaaaaaaaaa", "chat", Some(app)),
+        with("bbbbbbbbbbbb", "redis", None),
+    ]));
+    svc.probe().await;
+    let s = svc.snapshot_now();
+    assert_eq!(
+        s["version"],
+        json!({"app": app}),
+        "every labelled container is of the app's version"
+    );
+    assert_eq!(s["services"][0]["version"], app);
+    assert!(
+        s["services"][1].get("version").is_none(),
+        "redis carries no label"
+    );
+
+    svc.observe(status(vec![
+        with("aaaaaaaaaaaa", "chat", Some("0.0.1-old")),
+        with("bbbbbbbbbbbb", "redis", None),
+    ]))
+    .await;
+    assert_eq!(
+        svc.snapshot_now()["version"],
+        json!({"app": app, "stack": ["0.0.1-old"]})
+    );
+
+    // A plain read lacks the labels: each container keeps the version its last read found.
+    svc.observe(status(vec![
+        with("aaaaaaaaaaaa", "chat", None),
+        with("bbbbbbbbbbbb", "redis", None),
+    ]))
+    .await;
+    let s = svc.snapshot_now();
+    assert_eq!(s["services"][0]["version"], "0.0.1-old");
+    assert_eq!(s["version"]["stack"], json!(["0.0.1-old"]));
 }

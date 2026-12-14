@@ -24,7 +24,7 @@ export const UNITS: UnitDescriptor[] = [
 export const beat = (over: Record<string, unknown> = {}) => ({ service: "x", mode: "live", deps: {}, startedAt: 1, ...over });
 export const svc = (service: string, over: Partial<ServiceHealth> = {}): ServiceHealth => ({ service, state: "up" as HealthState, restarts: 0, lastSeenAgeMs: 1000, heartbeat: beat({ service }), ...over });
 
-export const stackMsg = (over: Partial<StackSnapshot> = {}): StackSnapshot => ({ state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [], ...over });
+export const stackMsg = (over: Partial<StackSnapshot> = {}): StackSnapshot => ({ state: "up", docker: { ok: true }, bus: "connected", action: null, last: null, services: [], version: { app: "0.1.0" }, ...over });
 
 export interface MountOptions {
   control?: ControlInfo | "fail";

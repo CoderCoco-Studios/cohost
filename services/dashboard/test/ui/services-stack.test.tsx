@@ -287,6 +287,37 @@ test("the other kinds show their phase words and no step: stopping, restarting <
   show("rebuild", "removing"); assert.match(t(), /Rebuild.*removing the containers of services turned off · step 1 of 2/);
 });
 
+// @spec DASH-HOST-UI-085
+test("a launch or rebuild that pulls shows its phase as Pulling images, at step 1 of 2", async () => {
+  const { app } = await mountServices({ control: ON, stack: stackMsg() });
+  const t = () => within(card()).getByRole("group", { name: "Running action" }).textContent ?? "";
+  for (const kind of ["launch", "rebuild"] as const) {
+    push(app, { type: "stack", ...stackMsg({ state: "starting", action: { kind, phase: "pulling", startedAt: app.clock.now } }) });
+    assert.match(t(), /Pulling images · step 1 of 2/, kind);
+  }
+});
+
+// @spec DASH-HOST-UI-084
+test("a stack of another cohost version shows a notice naming both versions whose Launch asks first, then posts /stack/launch; nothing starts unasked", async () => {
+  const { app } = await mountServices({ control: ON, stack: stackMsg({ version: { app: "0.3.0" } }) });
+  assert.equal(card().querySelector(".stack-version"), null, "no notice while the versions agree");
+  push(app, { type: "stack", ...stackMsg({ version: { app: "0.3.0", stack: ["0.2.0", "0.2.1"] } }) });
+  const note = (card().querySelector(".stack-version") as HTMLElement);
+  assert.match(note.textContent ?? "", /versions 0\.2\.0, 0\.2\.1.*this app is 0\.3\.0/);
+  push(app, { type: "stack", ...stackMsg({ version: { app: "0.3.0", stack: ["0.2.0"] } }) });
+  assert.match((card().querySelector(".stack-version") as HTMLElement).textContent ?? "", /cohost version 0\.2\.0; this app is 0\.3\.0/);
+  assert.equal(app.fetch.callsTo("POST /stack/launch").length, 0, "the notice starts nothing");
+  app.fetch.on("POST /stack/launch", { status: 202, json: { ok: true, action: "launch" } });
+  await userEvent.setup().click(within((card().querySelector(".stack-version") as HTMLElement)).getByRole("button", { name: "Launch" }));
+  assert.ok(screen.getByRole("dialog", { name: "Launch the stack?" }));
+  assert.equal(app.fetch.callsTo("POST /stack/launch").length, 0, "nothing is sent before confirming");
+  await confirm("Launch");
+  await waitFor(() => assert.equal(app.fetch.callsTo("POST /stack/launch").length, 1));
+  push(app, { type: "stack", ...stackMsg({ state: "starting", action: { kind: "launch", phase: "pulling", startedAt: app.clock.now }, version: { app: "0.3.0", stack: ["0.2.0"] } }) });
+  const button = within((card().querySelector(".stack-version") as HTMLElement)).getByRole("button", { name: "Launch" }) as HTMLButtonElement;
+  assert.equal(button.disabled, true, "disabled while an action runs, as the card's own");
+});
+
 // @spec DASH-HOST-UI-020
 test("when last changes the card shows the result and every service it lists as not ready, with its status, as text; a later result replaces it", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg() });

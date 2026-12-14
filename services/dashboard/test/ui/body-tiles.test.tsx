@@ -11,7 +11,7 @@ const MIN = 60_000;
 let n = 0;
 const ev = (type: string, data: Record<string, unknown> = {}, ts = 0): FeedEvent => ({ id: `e-${++n}`, type, ts, source: "t", data });
 const svc = (service: string, state: HealthState): ServiceHealth => ({ service, state, restarts: 0, heartbeat: { service } });
-const stack = (bus: StackSnapshot["bus"]): StackSnapshot => ({ state: "up", docker: { ok: true }, bus, action: null, last: null, services: [] });
+const stack = (bus: StackSnapshot["bus"]): StackSnapshot => ({ state: "up", docker: { ok: true }, bus, action: null, last: null, services: [], version: { app: "0.1.0" } });
 const ALL_UNITS = ["eyes", "ears", "voice", "mouth", "avatar", "chat", "connector-discord", "cortex", "tools", "salience", "affect", "memory"];
 const allUp = (over: Record<string, HealthState> = {}) => ALL_UNITS.map((u) => svc(u, over[u] ?? "up"));
 const DASH = /^[-–—]$/;

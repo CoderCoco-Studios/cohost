@@ -9,7 +9,7 @@ import { useRuntime } from "./providers";
 
 type Mute = ReturnType<typeof useMute>;
 import type { ProgressRow, StackProgress } from "../state/types";
-import { KIND_LABEL, outcomeWords, rowStateWords } from "../screens/services/model";
+import { KIND_LABEL, outcomeWords, phaseWords, rowStateWords } from "../screens/services/model";
 
 /** What the shell and the stack card need from the launch progress dialog: whether it is open, and a way to reopen it on the kept record. */
 export interface LaunchDialogControl { open: boolean; show: () => void }
@@ -198,11 +198,14 @@ function RowView({ r, ended }: { r: ProgressRow; ended: boolean }) {
   );
 }
 
-/** The record's body: the outcome, the rows in their fixed-height region, the failure and the log (DASH-HOST-UI-055 to 057, DASH-HOST-UI-064). */
-function Progress({ p, alert }: { p: StackProgress; alert: boolean }) {
+/**
+ * The record's body: the outcome, with the phase while it pulls (DASH-HOST-UI-085), the rows in their fixed-height region, the failure
+ * and the log (DASH-HOST-UI-055 to 057, DASH-HOST-UI-064).
+ */
+function Progress({ p, alert, phase }: { p: StackProgress; alert: boolean; phase?: string }) {
   return (
     <>
-      <p className="launch-outcome" tabIndex={-1} data-autofocus><strong>{KIND_LABEL[p.kind]}</strong>{` ${outcomeWords(p)}`}</p>
+      <p className="launch-outcome" tabIndex={-1} data-autofocus><strong>{KIND_LABEL[p.kind]}</strong>{` ${outcomeWords(p)}`}{phase === "pulling" ? ` · ${phaseWords(phase)}` : ""}</p>
       <div className="launch-rows">
         <table className="launch-table" aria-label={`${KIND_LABEL[p.kind]} services`}>
           <thead><tr><th scope="col">Service</th><th scope="col">State</th><th scope="col">Step</th><th scope="col">Progress</th></tr></thead>
@@ -228,10 +231,11 @@ function Progress({ p, alert }: { p: StackProgress; alert: boolean }) {
  * nothing, but the stack card's link reopens it on the kept record. The failure is an alert only when this page saw the action
  * running and then fail and has not closed it since.
  */
-// @spec DASH-HOST-UI-055, DASH-HOST-UI-056, DASH-HOST-UI-057, DASH-HOST-UI-060, DASH-HOST-UI-061, DASH-HOST-UI-062, DASH-HOST-UI-063, DASH-HOST-UI-064, DASH-HOST-UI-069, DASH-HOST-UI-070
+// @spec DASH-HOST-UI-055, DASH-HOST-UI-056, DASH-HOST-UI-057, DASH-HOST-UI-060, DASH-HOST-UI-061, DASH-HOST-UI-062, DASH-HOST-UI-063, DASH-HOST-UI-064, DASH-HOST-UI-069, DASH-HOST-UI-070, DASH-HOST-UI-085
 export function LaunchDialogHost({ mute, children }: { /** The shell's mute state, shared with the header and the `m` shortcut. */ mute: Mute; children?: ReactNode }) {
   const p = useFeed((f) => f.progress);
   const actionStart = useFeed((f) => f.stack?.action?.startedAt);
+  const actionPhase = useFeed((f) => f.stack?.action?.phase);
   const offline = useFeed((f) => f.stoppedAt !== undefined);
   const sawRunning = useRef<number | null>(null);
   const [closed, setClosed] = useState<number | null>(null);
@@ -254,7 +258,7 @@ export function LaunchDialogHost({ mute, children }: { /** The shell's mute stat
       <Dialog open={open} title={title} className="launch-dialog" dismissible={!running} muteShortcut onClose={close}
         footer={p && !running ? <Button onClick={close}>Close</Button> : undefined}>
         {offline ? <p className="note note-warn small" role="status">Live updates stopped. What this shows may be out of date until the dashboard reconnects.</p> : null}
-        {p ? <Progress p={p} alert={alert} /> : null}
+        {p ? <Progress p={p} alert={alert} phase={running ? actionPhase : undefined} /> : null}
         <div className="row launch-mute">
           <Button aria-pressed={mute.muted} busy={mute.pending} onClick={() => void mute.toggle()}><Icon name="mic" /><span className="btn-text">{mute.label}</span></Button>
           <ActionStatus state={mute.action.state} onDismiss={mute.action.dismiss} />

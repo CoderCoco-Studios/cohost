@@ -720,3 +720,43 @@ fn absurd_step_counts_do_not_overflow_the_total() {
     p.push(&vtx("sha256:b", "[x b 1/99999999999999999999]", STARTED));
     assert_eq!(p.rows()[0].total, usize::MAX);
 }
+
+// @spec CTRL-STACK-069
+#[test]
+fn a_pull_of_published_images_shows_one_row_per_image_under_its_service_digest_or_not_and_a_skip_changes_nothing()
+ {
+    let mut p = BuildProgress::new(services(&[
+        "chat",
+        "memory",
+        "models",
+        "consolidate",
+        "redis",
+    ]));
+    let chat = "ghcr.io/codercoco-studios/cohost-chat:0.2.0@sha256:0123456789abcdef";
+    let memory = "ghcr.io/codercoco-studios/cohost-memory:0.2.0";
+    for e in [
+        compose("Image redis:8.10.3-alpine", "Done", "Skipped"),
+        image(chat, "Pulling"),
+        image(memory, "Pulling"),
+    ] {
+        p.push(&e);
+    }
+    assert_eq!(pairs(&p), pr(&[("chat", "pulling"), ("memory", "pulling")]));
+    let mut layer = compose("abc", "Working", "Downloading");
+    if let BuildEvent::Compose {
+        parent,
+        current,
+        total,
+        ..
+    } = &mut layer
+    {
+        *parent = Some(format!("Image {chat}"));
+        *current = Some(10.0);
+        *total = Some(40.0);
+    }
+    assert!(p.push(&layer));
+    let r = &p.rows()[0];
+    assert_eq!((r.downloaded, r.size), (Some(10.0), Some(40.0)));
+    p.push(&compose(&format!("Image {chat}"), "Done", "Pulled"));
+    assert_eq!(pairs(&p), pr(&[("chat", "pulled"), ("memory", "pulling")]));
+}

@@ -29,7 +29,7 @@ use cohost_control::runtime::{ComposeRuntime, ComposeRuntimeOptions};
 use cohost_control::stack::{
     ContainerStatus, ONE_SHOTS, RestartOutcome, RunningAction, StackActionKind, StackController,
     StackControllerOptions, StackResult, StackState, StackStatus, StatusHooks, is_ready,
-    stack_state,
+    stack_state, stack_versions,
 };
 use cohost_control::store_source::StoreSource;
 use cohost_store::error::StoreError;
@@ -826,6 +826,8 @@ struct State {
     foreign: Option<String>,
     /// The last restart count of each container, by container id, for the containers of the latest status (DASH-HOST-STACK-016).
     counts: HashMap<String, u64>,
+    /// The version label of each container, by container id, kept across the reads that do not read it (DASH-HOST-STACK-029).
+    versions: HashMap<String, String>,
     probing: bool,
     /// The action that holds the slot, as the snapshot shows it, and the result of the last one that ended.
     action: Option<Action>,
@@ -1041,6 +1043,9 @@ fn container_json(c: &ContainerStatus, stale: bool) -> Value {
     if let Some(o) = &c.overrides {
         m.insert("overrides".into(), json!(o));
     }
+    if let Some(v) = &c.version {
+        m.insert("version".into(), v.clone().into());
+    }
     if stale {
         m.insert("stale".into(), true.into());
     }
@@ -1212,6 +1217,14 @@ impl StackService {
             });
             m.insert("derived".into(), Value::Array(list.collect()));
         }
+        // DASH-HOST-STACK-029: the app's version, and the stack's versions when the control plane finds another (CTRL-STACK-068).
+        let app = env!("CARGO_PKG_VERSION");
+        let mut version = Map::new();
+        version.insert("app".into(), app.into());
+        if let Some(found) = st.status.as_ref().and_then(|s| stack_versions(s, app)) {
+            version.insert("stack".into(), json!(found));
+        }
+        m.insert("version".into(), Value::Object(version));
         Value::Object(m)
     }
 
@@ -1404,7 +1417,7 @@ impl StackService {
     }
 
     /// The snapshot `GET /stack` answers and the feed sends.
-    // @spec DASH-HOST-STACK-001, DASH-HOST-STACK-010
+    // @spec DASH-HOST-STACK-001, DASH-HOST-STACK-010, DASH-HOST-STACK-029
     pub fn snapshot_now(&self) -> Value {
         self.build((self.o.bus)())
     }
@@ -1451,8 +1464,9 @@ impl StackService {
         self.refresh();
     }
 
-    /// Takes a status as current, keeping each container's restart count across reads that lack one (DASH-HOST-STACK-016).
-    // @spec DASH-HOST-STACK-016
+    /// Takes a status as current, keeping each container's restart count and version across reads that lack them (DASH-HOST-STACK-016,
+    /// DASH-HOST-STACK-029).
+    // @spec DASH-HOST-STACK-016, DASH-HOST-STACK-029
     pub async fn observe(&self, s: StackStatus) {
         let live = self.rows_key();
         {
@@ -1463,11 +1477,17 @@ impl StackService {
             } else {
                 // Rebuilt from each status, so a container that is gone leaves no count behind.
                 let mut next = HashMap::new();
+                let mut next_versions = HashMap::new();
                 let services = s
                     .services
                     .into_iter()
                     .map(|c| {
                         let Some(id) = c.id.clone() else { return c };
+                        let version = c.version.clone().or_else(|| st.versions.get(&id).cloned());
+                        if let Some(v) = &version {
+                            next_versions.insert(id.clone(), v.clone());
+                        }
+                        let c = ContainerStatus { version, ..c };
                         let prior = st.counts.get(&id).copied();
                         let count = match c.restart_count {
                             None => prior,
@@ -1482,6 +1502,7 @@ impl StackService {
                     })
                     .collect();
                 st.counts = next;
+                st.versions = next_versions;
                 st.status = Some(StackStatus {
                     docker: s.docker,
                     services,

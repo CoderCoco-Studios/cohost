@@ -95,9 +95,11 @@ pub fn container_service(name: &str, services: &[String]) -> Option<String> {
     longest_suffix(base, services)
 }
 
-/// The service an image belongs to: a `docker.io/library/` prefix and the tag removed, then equal to or ending in `-<service>`; else the
-/// image name itself.
+/// The service an image belongs to: a `docker.io/library/` prefix, a `@<digest>` and the tag removed, then equal to or ending in
+/// `-<service>`; else the image name itself (CTRL-STACK-040, CTRL-STACK-069).
+// @spec CTRL-STACK-069
 pub fn image_service(image: &str, services: &[String]) -> String {
+    let image = image.split_once('@').map_or(image, |(name, _)| name);
     let mut name = image.strip_prefix("docker.io/library/").unwrap_or(image);
     if let Some(colon) = name.rfind(':')
         && name.rfind('/').is_none_or(|slash| colon > slash)

@@ -359,7 +359,9 @@ async fn a_launch_or_rebuild_reads_as_starting_and_a_stop_as_stopping_while_it_r
         let names: Vec<&String> = s.as_object().unwrap().keys().collect();
         assert_eq!(
             names,
-            ["state", "docker", "bus", "action", "last", "services"]
+            [
+                "state", "docker", "bus", "action", "last", "services", "version"
+            ]
         );
         tokio::time::timeout(Duration::from_secs(30), ops.entered.notified())
             .await

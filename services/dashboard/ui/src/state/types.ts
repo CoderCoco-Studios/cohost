@@ -32,9 +32,12 @@ export interface StackSnapshot {
   action: null | { kind: StackActionKind; phase: string; startedAt: number };
   /** `personality`: what became of the personality outbox after a reflect that ended ok; no other kind carries it (DASH-HOST-STACK-028). */
   last: null | { kind: StackActionKind; ok: boolean; detail?: string; services?: { service: string; status: string; health?: string }[]; personality?: "applied" | "kept" | "none"; finishedAt: number };
-  services: { service: string; status: string; health?: string; restartCount?: number; overrides?: Record<string, string>; stale?: boolean; oneShot?: boolean; exitCode?: number }[];
+  /** `version`: the version label of the container's image, where the probe read one (control-plane CTRL-STACK-067). */
+  services: { service: string; status: string; health?: string; restartCount?: number; overrides?: Record<string, string>; stale?: boolean; oneShot?: boolean; exitCode?: number; version?: string }[];
   /** Whether the next Launch runs each optional service and, when not, the setting that keeps it off; absent while the store cannot be read (DASH-HOST-STACK-018). */
   derived?: { service: string; on: boolean; reason?: string }[];
+  /** The app's own version and, only while the stack runs another, the versions its containers carry, sorted (DASH-HOST-STACK-029). */
+  version: { app: string; stack?: string[] };
 }
 
 /** One host helper of `GET /helpers` and the `helpers` message (DASH-HOST-HELPER-002): a program the app runs on the host, outside Compose. */

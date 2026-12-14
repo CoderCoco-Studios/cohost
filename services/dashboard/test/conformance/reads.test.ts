@@ -175,8 +175,8 @@ const DAEMON_STOPPED = "Cannot connect to the Docker daemon at unix:///var/run/d
 
 // The server probes the `docker` the daemon puts first on `PATH` (a script that answers as a stopped daemon does) and no other.
 conformance("GET /stack against the daemon's fake docker", {}, (server) => {
-  // @spec DASH-HOST-STACK-001, DASH-SRV-CTRL-005
-  test("answers the probe of the stopped daemon: docker unavailable with its message, no container, ungated, JSON.stringify's text, no-store", async () => {
+  // @spec DASH-HOST-STACK-001, DASH-HOST-STACK-029, DASH-SRV-CTRL-005
+  test("answers the probe of the stopped daemon: docker unavailable with its message, no container, the app's version alone, ungated, JSON.stringify's text, no-store", async () => {
     const deadline = Date.now() + 30_000;
     let r = await request(server().port, "/stack");
     while (!r.text.includes(DAEMON_STOPPED)) {
@@ -187,8 +187,9 @@ conformance("GET /stack against the daemon's fake docker", {}, (server) => {
     assert.equal(r.status, 200);
     assert.deepEqual(headersOf(r), JSON_NO_STORE);
     const body = canonical(r) as Record<string, unknown>;
-    assert.deepEqual(Object.keys(body).filter((k) => k !== "derived"), ["state", "docker", "bus", "action", "last", "services"]);
+    assert.deepEqual(Object.keys(body).filter((k) => k !== "derived"), ["state", "docker", "bus", "action", "last", "services", "version"]);
     assert.deepEqual([body.state, body.docker, body.action, body.last, body.services], ["docker-unavailable", { ok: false, detail: DAEMON_STOPPED }, null, null, []]);
+    assert.deepEqual(Object.keys(body.version as object), ["app"], "no stack version without a container");
   });
 });
 

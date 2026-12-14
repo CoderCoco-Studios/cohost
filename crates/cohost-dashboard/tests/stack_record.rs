@@ -753,3 +753,38 @@ async fn a_listener_that_is_dropped_hears_nothing_more_and_the_feed_is_told_with
     rig.end(ok()).await;
     assert_eq!(*heard.lock().unwrap(), n);
 }
+
+// @spec DASH-HOST-STACK-030
+#[tokio::test(start_paused = true)]
+async fn an_installed_launchs_pull_is_phase_pulling_and_its_events_become_pulling_rows_and_terminal_lines()
+ {
+    let rig = Rig::new(up()).await;
+    rig.start(Launch).await;
+    rig.svc.on_phase(Launch, "pulling");
+    assert_eq!(rig.svc.snapshot_now()["action"]["phase"], "pulling");
+    let chat = "Image ghcr.io/codercoco-studios/cohost-chat:0.2.0";
+    rig.svc.build_output(
+        Launch,
+        &compose("Image redis:8.10.3-alpine", "Done", "Skipped"),
+    );
+    rig.svc
+        .build_output(Launch, &compose(chat, "Working", "Pulling"));
+    let rows = rig.svc.progress().unwrap()["rows"].clone();
+    assert_eq!(
+        (
+            rows.as_array().unwrap().len(),
+            rows[0]["service"].clone(),
+            rows[0]["state"].clone()
+        ),
+        (1, json!("chat"), json!("pulling")),
+        "a skipped image has no row: {rows}"
+    );
+    rig.svc
+        .build_output(Launch, &compose(chat, "Done", "Pulled"));
+    assert_eq!(rig.svc.progress().unwrap()["rows"][0]["state"], "pulled");
+    let log = log_text(&rig);
+    assert!(
+        log.contains("cohost-chat:0.2.0"),
+        "the pull reaches the terminal: {log}"
+    );
+}

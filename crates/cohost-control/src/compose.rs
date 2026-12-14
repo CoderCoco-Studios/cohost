@@ -585,6 +585,11 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         &self.cwd
     }
 
+    /// Whether the builder serves the checkout layout, which builds the application images from the working tree (CTRL-STACK-064).
+    pub fn checkout(&self) -> bool {
+        self.files.checkout.is_some()
+    }
+
     /// Writes the runtime copy, then refuses while `.env` exists in it: what precedes every Compose command.
     // @spec CTRL-STACK-062, CTRL-STACK-037
     pub fn prepare(&self) -> Result<(), String> {

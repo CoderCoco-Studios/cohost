@@ -1265,10 +1265,10 @@ what to measure once it has. All targets are proposals.
 5. **Memory that sticks.** After the reflection pass, the share of
    `## Learned` bullets the owner keeps rather than deletes; recalled
    memories appear in the prompt for at least half of replies to regulars.
-6. **Time to first spoken line on a fresh box.** From `git clone` on a
-   supported host to hearing a reply in the dashboard, setting only the
-   credentials the chosen backends need, in under 30 minutes excluding model
-   downloads.
+6. **Time to first spoken line on a fresh box.** From downloading the
+   AppImage on a supported host to hearing a reply in the dashboard, setting
+   only the credentials the chosen backends need, in under 30 minutes
+   excluding image and model downloads.
 7. **Isolation coverage.** Every one of the twelve services starts and reports
    `ready` on Redis alone in CI; the Compose smoke test covers three of the
    twelve containerised services, and the dashboard's start without Redis is

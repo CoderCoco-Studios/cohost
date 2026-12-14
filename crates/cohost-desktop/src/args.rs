@@ -3,7 +3,7 @@
 use std::net::{Ipv4Addr, Ipv6Addr};
 
 /// The usage line written to standard error on a bad argument.
-pub const USAGE: &str = "usage: mise run app [--host <address>] [--advanced]";
+pub const USAGE: &str = "usage: cohost [--host <address>] [--advanced]";
 /// The exit status of a bad argument, before the settings store is opened or a listener is bound.
 pub const USAGE_STATUS: i32 = 2;
 

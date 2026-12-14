@@ -4,7 +4,7 @@ The dashboard server: process wiring, the one HTTP handler and its gate, the Web
 
 ## Status
 
-**MAPPED.** 96 specs: 96 implemented, 0 gaps, 0 deferred. The latency report route `GET /latency` (DASH-SRV-HTTP-022 to -024, `reads.rs`) serves the control crate's report (CTRL-LAT-*) to the Spine lab's latency view and the baseline harness. The one gate function classifies a request as nothing, a session, a bearer or the owner session and decides the three tiers from it in setup mode, in config recovery mode and in normal mode (`access.rs`): the gate holds the Store screen's writes and its listener-key read, `POST /access/token` answers a bearer or the owner session and never a session cookie alone, and `GET /store/recovery-key` and `POST /store/rotate-key` answer the owner session alone (`store_routes.rs`; DASH-SRV-CTRL-004, -011). A start over a store that holds no token enters setup mode, one over a damaged store enters recovery mode, and `CONTROL_TOKEN` in the environment is refused before either binds (DASH-SRV-CTRL-002). Every text or JSON body is decoded as UTF-8 strictly, and one that is not valid UTF-8 is answered `400` with one issue, in normal and in recovery mode (DASH-SRV-HTTP-018; `bodyText` in `body.ts`). The dashboard takes `--host <address>` and `--advanced` as its own arguments and reads no environment variable for them (DASH-SRV-CTRL-003, -007, -008, -012); the gate checks a bearer against the settings store's verifier and accepts an unlocked browser's session cookie (DASH-SRV-CTRL-004, -011). The entry makes one call to the shared bootstrap `runService` after the store check (DASH-SRV-HTTP-016). The stack snapshot sent on connect carries each optional service's `derived` decision (DASH-SRV-FEED-008). The HTTP routes page of the docs site names the flags, the owner session, the setup, access, store, helper and latency routes and the tier of each (DASH-SRV-DOCS-016).
+**MAPPED.** 97 specs: 97 implemented, 0 gaps, 0 deferred. `GET /` carries the page's content security policy, the one the app's window runs under (DASH-SRV-HTTP-025, `files.rs`). The latency report route `GET /latency` (DASH-SRV-HTTP-022 to -024, `reads.rs`) serves the control crate's report (CTRL-LAT-*) to the Spine lab's latency view and the baseline harness. The one gate function classifies a request as nothing, a session, a bearer or the owner session and decides the three tiers from it in setup mode, in config recovery mode and in normal mode (`access.rs`): the gate holds the Store screen's writes and its listener-key read, `POST /access/token` answers a bearer or the owner session and never a session cookie alone, and `GET /store/recovery-key` and `POST /store/rotate-key` answer the owner session alone (`store_routes.rs`; DASH-SRV-CTRL-004, -011). A start over a store that holds no token enters setup mode, one over a damaged store enters recovery mode, and `CONTROL_TOKEN` in the environment is refused before either binds (DASH-SRV-CTRL-002). Every text or JSON body is decoded as UTF-8 strictly, and one that is not valid UTF-8 is answered `400` with one issue, in normal and in recovery mode (DASH-SRV-HTTP-018; `bodyText` in `body.ts`). The dashboard takes `--host <address>` and `--advanced` as its own arguments and reads no environment variable for them (DASH-SRV-CTRL-003, -007, -008, -012); the gate checks a bearer against the settings store's verifier and accepts an unlocked browser's session cookie (DASH-SRV-CTRL-004, -011). The entry makes one call to the shared bootstrap `runService` after the store check (DASH-SRV-HTTP-016). The stack snapshot sent on connect carries each optional service's `derived` decision (DASH-SRV-FEED-008). The HTTP routes page of the docs site names the flags, the owner session, the setup, access, store, helper and latency routes and the tier of each (DASH-SRV-DOCS-016).
 
 Orientation:
 
@@ -21,7 +21,7 @@ Orientation:
 - docs/intent/dashboard/server/server-design.md
 
 ### EARS
-- docs/intent/dashboard/server/server-specs.md (96 specs, prefix `DASH-SRV`: 96 `[x]`, 0 `[ ]`, 0 `[D]`)
+- docs/intent/dashboard/server/server-specs.md (97 specs, prefix `DASH-SRV`: 97 `[x]`, 0 `[ ]`, 0 `[D]`)
 
 ### Tests
 `@spec DASH-SRV-` annotations are in:
@@ -78,7 +78,7 @@ Orientation:
 | Build and serving | DASH-SRV-BUILD-001 to DASH-SRV-BUILD-008 | 8 | 0 | 0 |
 | Health | DASH-SRV-HEALTH-001 | 1 | 0 | 0 |
 
-**Summary:** 96 specs: 92 implemented, 0 deferred, 4 gaps.
+**Summary:** 97 specs: 97 implemented, 0 deferred, 0 gaps.
 
 ## Coverage notes
 

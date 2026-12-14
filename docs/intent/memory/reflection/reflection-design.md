@@ -46,7 +46,7 @@ passes and the `consolidate` one-shot share), so it never overlaps them.
    SHA-256 of the personality text it read (settings-store STORE-OUT-001), then
    `meta.last_reflection` advances (below), and the block is printed
    (`reflect-run.ts`). `reflect` runs in its container as the `memory` unit, with that
-   unit's projection and credentials, and the container mounts the host's `data/memory/`,
+   unit's projection and credentials, and the container mounts the host's `<data>/memory/`,
    so the outbox is a file on the host. After the container exits 0, the app saves the
    outbox's text as the store's `personality` document when the document still has that
    hash, and rewrites the projections of the units that read the personality (STORE-OUT-002);

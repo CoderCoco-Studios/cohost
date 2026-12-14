@@ -1,0 +1,137 @@
+name: release
+
+# @spec DEPLOY-REL-001, DEPLOY-REL-005, DEPLOY-REL-008, DEPLOY-REL-009, DEPLOY-REL-010, DEPLOY-REL-011, DEPLOY-CI-012
+# A release (deployment "Release"): a pushed `v*` tag publishes the application images to GHCR with the workflow's own token, checks that
+# each pulls with no credential, writes the installed Compose file pinned by digest, builds and checks the AppImage over it and attaches it
+# to a GitHub Release for the tag. The steps run in order in one job, so a failed build, push or pull publishes no AppImage. A dry run of
+# the same steps, started by hand or by a pull request that changes what a release builds from, pushes nothing, logs in nowhere, writes the
+# Compose file with placeholder digests and keeps the checked AppImage as the run's artifact. Every step is an action or runs one mise task.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - Dockerfile
+      - docker-compose*.yml
+      - docker/**
+      - crates/cohost-desktop/**
+      - .github/workflows/release.yml
+      - mise.toml
+      - package.json
+      - pnpm-lock.yaml
+      - Cargo.lock
+      - rust-toolchain.toml
+      - scripts/release.mjs
+      - scripts/app-bundle-*
+      - scripts/fetch-mise.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'push' }}
+
+jobs:
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          version: 2026.11.14
+      - run: mise run release:version
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: mise run release:images
+      - run: mise run release:check-pull
+      - run: mise run release:compose
+      # The images' build cache and local images go first: the AppImage build needs the disk.
+      - run: mise run release:prune
+      # The AppImage's build image and cargo caches, and the host's cargo cache for the UI build's native addons, as the app workflow keeps them.
+      - id: image
+        uses: actions/cache@v6.1.0
+        with:
+          path: build/app/image.tar.gz
+          key: app-image-${{ hashFiles('docker/app-build/Dockerfile') }}
+      - run: mise run app:image:load
+      - uses: actions/cache@v6.1.0
+        with:
+          path: build/app/cache
+          key: app-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'docker/app-build/Dockerfile') }}
+          restore-keys: app-cargo-
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise/cargo/registry/index
+            ~/.local/share/mise/cargo/registry/cache
+            ~/.local/share/mise/cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'mise.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: COHOST_BUNDLE_COMPOSE=build/release/docker-compose.yml mise run app:bundle
+      - run: mise run app:bundle:check
+      - if: steps.image.outputs.cache-hit != 'true'
+        run: mise run app:image:save
+      - uses: softprops/action-gh-release@v3.0.6
+        with:
+          tag_name: ${{ github.ref_name }}
+          files: build/app/cohost-*-x86_64.AppImage
+          fail_on_unmatched_files: true
+
+  dry-run:
+    if: github.event_name != 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      COHOST_RELEASE_PUSH: "0"
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          version: 2026.11.14
+      - uses: docker/setup-buildx-action@v4.4.1
+      - run: mise run release:images
+      - run: mise run release:compose
+      # The images' build cache and local images go first: the AppImage build needs the disk.
+      - run: mise run release:prune
+      # The AppImage's build image and cargo caches, and the host's cargo cache for the UI build's native addons, as the app workflow keeps them.
+      - id: image
+        uses: actions/cache@v6.1.0
+        with:
+          path: build/app/image.tar.gz
+          key: app-image-${{ hashFiles('docker/app-build/Dockerfile') }}
+      - run: mise run app:image:load
+      - uses: actions/cache@v6.1.0
+        with:
+          path: build/app/cache
+          key: app-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'docker/app-build/Dockerfile') }}
+          restore-keys: app-cargo-
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise/cargo/registry/index
+            ~/.local/share/mise/cargo/registry/cache
+            ~/.local/share/mise/cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'mise.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: COHOST_BUNDLE_COMPOSE=build/release/docker-compose.yml mise run app:bundle
+      - run: mise run app:bundle:check
+      - if: steps.image.outputs.cache-hit != 'true'
+        run: mise run app:image:save
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: cohost-appimage-dryrun
+          path: build/app/cohost-*-x86_64.AppImage
+          if-no-files-found: error

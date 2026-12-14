@@ -98,7 +98,7 @@ arrows:
     blocks: [event-bus, model-backends, region-hooks, working-memory, control-plane, chat, eyes, ears, mouth, salience, affect, memory/episodes, memory/viewers, memory/notes, memory/reflection, memory/runtime, cortex/think, cortex/context, cortex/line, cortex/tools, cortex/early-reply, cortex/checks, voice, avatar, dashboard/server, dashboard/host, dashboard/settings, dashboard/avatar]
     blockedBy: []
     detail: config.md
-    next: "287 specs: 285 [x], 2 [ ], 0 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. Open: CFG-SCH-054 (a `chat.twitch` default test) and CFG-RCV-001's store-write clause. The specs added since the last audit are not covered by it."
+    next: "287 specs: 287 [x], 0 [ ], 0 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. The specs added since the last audit are not covered by it."
 
   event-bus:
     status: AUDITED
@@ -181,7 +181,7 @@ arrows:
     blocks: [ears, mouth]
     blockedBy: [config, event-bus, shared-runtime, control-plane]
     detail: connections.md
-    next: "59 specs: 55 [x], 3 [ ], 1 [D]. Open: the desktop capture helper's registration (CONN-DESK-001, 004, 005; EARS-SRC-014, 018, 019, 022 in ears; #231), of which CONN-DESK-001 and 004 close when the Redis registration test is green in CI. Deferred: CONN-DESK-002, the helper's move onto frames."
+    next: "59 specs: 57 [x], 1 [ ], 1 [D]. Open: CONN-DESK-005 (the first registration only after a real device opened), with EARS-SRC-014, 018, 019, 022 in ears, all hand checks on #330. Deferred: CONN-DESK-002, the helper's move onto frames."
     drift: null
 
   ears:

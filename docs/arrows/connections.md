@@ -4,11 +4,11 @@ The connector protocol (registration, heartbeat, capabilities, source and sink t
 
 ## Status
 
-**PARTIAL** (chunks 1 to 4 of the build order are built). 59 specs: 55 `[x]`, 3 `[ ]`, 1 `[D]`. The gaps are the desktop helper's registration (CONN-DESK-001, 004, 005); the deferred line is the desktop helper's move onto frames (CONN-DESK-002).
+**PARTIAL** (chunks 1 to 4 of the build order are built). 59 specs: 57 `[x]`, 1 `[ ]`, 1 `[D]`. The gap is CONN-DESK-005, the first registration only after a real capture device opened, a hand check on #330; the deferred line is the desktop helper's move onto frames (CONN-DESK-002).
 
 Built: the protocol library (`packages/bus/src/connector.ts`, `registrar.ts`, including the consumer's `ConnectorRegistry` view), the utterance writer (`packages/shared/src/utterance.ts`), `services/connector-discord`, ears' connector source (`services/ears/src/connector-source.ts`) and mouth's connector sink (`services/mouth/src/connector-output.ts`). The Discord connector logs in with the delivered credential `connections.discord.token` (CONN-DISC-001, -002, CONN-INJ-006; [settings-store.md](settings-store.md)), and its registration reports the workspace version from `@cohost/shared`, its source holding none (CONN-DISC-014, `services/connector-discord/src/service.ts`).
 
-Open: the desktop helper (CONN-DESK-001, 004, 005; EARS-SRC-014, 018, 019, 022 in ears) and the live verification of chunk 5. The helper is `crates/cohost-desktop-audio`: its core (registration, lifecycle, delivery), its Redis registry store (`redis_registry.rs`) and its binary (`main.rs`); CONN-DESK-001 and 004 stay `[ ]` until the Redis registration test is green in CI.
+Open: the desktop helper's hand checks on real audio (CONN-DESK-005; EARS-SRC-014, 018, 019, 022 in ears; #330) and the live verification of chunk 5. The helper is `crates/cohost-desktop-audio`: its core (registration, lifecycle, delivery), its Redis registry store (`redis_registry.rs`) and its binary (`main.rs`); CONN-DESK-001 and 004 are held by that test, which runs against the CI job's Redis (`crates/cohost-desktop-audio/tests/redis_registry.rs`).
 
 ## Cross-segment cascade
 
@@ -93,4 +93,4 @@ Reuses `packages/shared/src/discord-voice.ts` (`createDiscordVoiceSession`).
 | Failure isolation | CONN-ISO-001 to 003 | 3 | 3 `[x]` |
 | Test injection | CONN-INJ-001 to 006 | 6 | 6 `[x]` |
 | Health | CONN-HLTH-001, 002 | 2 | 2 `[x]` |
-| Desktop audio helper | CONN-DESK-001 to 005 | 5 | 1 `[x]`, 3 `[ ]`, 1 `[D]` |
+| Desktop audio helper | CONN-DESK-001 to 005 | 5 | 3 `[x]`, 1 `[ ]`, 1 `[D]` |

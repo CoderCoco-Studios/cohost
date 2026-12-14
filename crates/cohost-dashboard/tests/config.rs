@@ -146,7 +146,7 @@ async fn site(running: &[&str]) -> Site {
     site_with(running, Profile::Other, None).await
 }
 
-/// A site over a store seeded from the examples, with the workspace root at `<temp>/ws`, which is not the store's data directory.
+/// A site over a store seeded from the examples, with the checkout root at `<temp>/ws`, which is not the store's data directory.
 async fn site_with(running: &[&str], profile: Profile, host: Option<Arc<dyn ConfigHost>>) -> Site {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("ws");

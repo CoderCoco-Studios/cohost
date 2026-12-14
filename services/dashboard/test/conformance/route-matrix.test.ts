@@ -79,7 +79,7 @@ conformance("the route matrix", {}, (server) => {
             if (auth && (method === "POST" || method === "PUT")) continue; // with the token these would act
             const headers = auth ? { authorization: `Bearer ${TOKEN}` } : undefined;
             const r = await request(port, path, { method, ...(hosts ? { hosts } : {}), ...(headers ? { headers } : {}) });
-            // `GET /helpers` names where the helper's program would be, under the run's own workspace root.
+            // `GET /helpers` names where the helper's program would be, under the run's own checkout root.
             const text = method === "HEAD" ? "" : r.status === 500 && r.text.startsWith("SyntaxError: ") ? "SyntaxError: ..." : r.text.split(s.root).join("<workspace root>");
             if (method === "HEAD") assert.equal(r.body.length, 0, `${listener} HEAD ${path}: a HEAD answer carries no body`);
             const key = `${listener} ${auth ? "token" : "none"} ${method} ${path}`;

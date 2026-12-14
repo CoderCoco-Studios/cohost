@@ -89,8 +89,8 @@ fn options(w: &World, host: Option<&str>, out: &Arc<Capture>) -> Options {
         lan_host: Some("127.0.0.1".into()),
         timeouts: Timeouts::default(),
         log: Log::Dispatch(sink.dispatch()),
-        ui_dir: None,
-        docs_dir: None,
+        ui_dir: Some(w.data.join("no-ui")),
+        docs_dir: Some(w.data.join("no-docs")),
         out: out.clone(),
         // A port nothing listens on: these tests never reach a Redis, least of all one that a running stack uses.
         feed: cohost_dashboard::feed::FeedConfig {

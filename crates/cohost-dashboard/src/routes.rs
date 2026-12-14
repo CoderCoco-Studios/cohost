@@ -23,6 +23,8 @@ pub struct App {
     pub links: UnlockLinks,
     /// The built UI (`services/dashboard/dist-ui`); its files are read per request (DASH-SRV-BUILD-005).
     pub ui_dir: PathBuf,
+    /// Whether the app runs in the installed layout, which decides what the page says while the UI is not built (DASH-SRV-BUILD-005).
+    pub installed: bool,
     /// The built docs site (`docs/.vitepress/dist`); its files are read per request (DASH-SRV-DOCS-001).
     pub docs_dir: PathBuf,
     /// `cohost.name`, which fills `__COHOST_NAME__` in the page (DASH-SRV-HTTP-001).
@@ -238,14 +240,15 @@ async fn route(
         return crate::store_routes::handle_store(app, parts, body, target).await;
     }
     let ui = {
-        let (dir, name, m, h, t) = (
+        let (dir, installed, name, m, h, t) = (
             app.ui_dir.clone(),
+            app.installed,
             app.cohost_name.clone(),
             method.clone(),
             headers.clone(),
             target.clone(),
         );
-        blocking(move || handle_ui(&dir, &name, &m, &h, &t)).await?
+        blocking(move || handle_ui(&dir, installed, &name, &m, &h, &t)).await?
     };
     if let Some(r) = ui {
         return r;

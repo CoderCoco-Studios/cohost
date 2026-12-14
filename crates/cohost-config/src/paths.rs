@@ -23,20 +23,6 @@ fn resolved(path: &Path, cwd: &Path) -> PathBuf {
     out
 }
 
-/// Walk up from `start` to the nearest directory containing `pnpm-workspace.yaml`.
-// @spec CFG-DIR-001
-pub fn find_workspace_root(start: &Path) -> Option<PathBuf> {
-    let mut dir = resolved(start, &cwd());
-    loop {
-        if dir.join("pnpm-workspace.yaml").exists() {
-            return Some(dir);
-        }
-        if !dir.pop() {
-            return None;
-        }
-    }
-}
-
 /// The user's home directory: `home_env` (the process's `HOME`) when it is an absolute path, else what `user_db` reads, the home
 /// directory of the user's entry in the system's user database (CFG-DIR-007), which is read only when `HOME` does not decide.
 // @spec CFG-DIR-007

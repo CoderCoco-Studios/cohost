@@ -12,7 +12,6 @@ import { ConfigError } from "./errors.js";
 /** What `crates/cohost-config-node` exports. */
 interface Binding {
   version: () => string;
-  findWorkspaceRoot: (start?: string) => string | null;
   configDir: (args: string[]) => string;
   dataDir: () => string;
   writeFileAtomic: (file: string, text: string, mode?: number) => void;
@@ -103,7 +102,6 @@ function call<T>(fn: () => T): T {
   }
 }
 
-export const nativeFindWorkspaceRoot = (start?: string): string | undefined => call(() => binding.findWorkspaceRoot(start)) ?? undefined;
 export const nativeConfigDir = (args: readonly string[]): string => call(() => binding.configDir([...args]));
 export const nativeDataDir = (): string => call(() => binding.dataDir());
 export const nativeWriteFileAtomic = (file: string, text: string, mode?: number): void => call(() => binding.writeFileAtomic(file, text, mode));

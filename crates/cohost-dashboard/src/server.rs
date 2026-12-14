@@ -8,12 +8,13 @@ use crate::config::Framing;
 use crate::embed::{UnlockRefused, Unlocker};
 use crate::events::Event;
 use crate::feed::{BusReach, Feed, FeedConfig, FeedOptions, IdleStack, QUEUE_CAP};
-use crate::files::{locate_docs_dir, locate_ui_dir};
 use crate::heartbeat::Heartbeat;
 use crate::listeners::{
     ListenError, ListenerOptions, Listeners, Timeouts, start_listeners_with_app,
 };
-use crate::locations::{Surroundings, armed, read_only_default, test_run_of, unnamed_location};
+use crate::locations::{
+    Layout, Surroundings, armed, read_only_default, test_run_of, unnamed_location,
+};
 use crate::logging::{LoggingSettings, Sink, SinkOptions, Stdout, TerminalOut};
 use crate::models::ModelLimits;
 use crate::relay::{Clock, Relay, RelayDeps, SystemClock};
@@ -59,13 +60,13 @@ pub struct Options {
     pub lan_host: Option<String>,
     pub timeouts: Timeouts,
     pub log: Log,
-    /// The workspace root the UI, the docs, the seed directory and the Compose files are under; every write goes to the data
-    /// directory instead. Without one the nearest workspace root above the working directory is used, and a start with
-    /// `COHOST_TEST_ENV` set is refused (DSRV-RTE-039).
+    /// The checkout root the UI, the docs, the seed directory and the Compose files are under (the checkout layout); every write goes
+    /// to the data directory instead. Without one the installed layout is used, found from the executable, and a start with
+    /// `COHOST_TEST_ENV` set is refused (DSRV-RTE-039, DSRV-LOC-003).
     pub root: Option<PathBuf>,
-    /// The directory of the built UI; `services/dashboard/dist-ui` under the workspace root when absent (DASH-SRV-BUILD-001).
+    /// The directory of the built UI; the layout's when absent (DSRV-LOC-024).
     pub ui_dir: Option<PathBuf>,
-    /// The directory of the built docs site; `docs/.vitepress/dist` under the workspace root when absent (DASH-SRV-DOCS-001).
+    /// The directory of the built docs site; the layout's when absent (DSRV-LOC-024, DASH-SRV-DOCS-001).
     pub docs_dir: Option<PathBuf>,
     /// Where the unlock line is written (DASH-SHELL-UNL-001): standard output, never the log.
     pub out: Arc<dyn TerminalOut>,
@@ -93,7 +94,7 @@ pub enum StartError {
     Settings(String),
     /// Each listener that could not bind, with its port and cause (DASH-HOST-003, DSRV-EMB-006).
     Listen(Vec<ListenError>),
-    /// No workspace root was named and none may be assumed (DSRV-RTE-039).
+    /// No checkout root was named and none may be assumed (DSRV-RTE-039).
     Root(String),
     /// The operating system's random source failed, so no unlock link could be made.
     Random(String),
@@ -316,13 +317,17 @@ struct Settings {
     helper_autostart: bool,
 }
 
+// @spec DSRV-LOC-005
 fn read_settings(
     data_dir: PathBuf,
     key_file: Option<PathBuf>,
+    seed_dir: PathBuf,
 ) -> Result<(Settings, Store), StartError> {
     let settings_err = |m: String| StartError::Settings(m);
     let mut o = StoreOptions::new(&data_dir);
     o.key_file = key_file;
+    // A store this start creates is seeded from the layout's examples (DSRV-LOC-005).
+    o.seed_dir = Some(seed_dir);
     o.profile = Profile::Dashboard;
     let store = Store::open(&o).map_err(|e| settings_err(e.message))?;
     let cfg = store.config().map_err(|e| settings_err(e.message))?;
@@ -365,7 +370,7 @@ fn read_settings(
     Ok((settings, store))
 }
 
-/// The workspace root the binary names to the library: the value of `COHOST_TEST_ROOT` when `COHOST_TEST_ENV` is set and not empty and
+/// The checkout root the binary names to the library: the value of `COHOST_TEST_ROOT` when `COHOST_TEST_ENV` is set and not empty and
 /// `COHOST_TEST_ROOT` is not empty, and none otherwise, so that outside a test run the variable is ignored (DSRV-RTE-040,
 /// DSRV-RTE-041).
 // @spec DSRV-RTE-040, DSRV-RTE-041
@@ -380,26 +385,23 @@ pub fn root_from_env(
         .map(PathBuf::from)
 }
 
-/// The workspace root the UI, the docs and the Compose files are under: the explicit one; else, unless the test environment is set,
-/// the nearest workspace root above `cwd`, or `cwd` itself when there is none. The fallback is refused in the test environment
-/// (DSRV-RTE-039), as the default data directory and the default key file are: it would name the repository.
-// @spec DSRV-RTE-039
-pub fn resolve_root(
+/// The layout the read-only resources are found in: the checkout layout of the explicit root; else, unless the test environment is
+/// set, the installed layout of the executable `exe` (DSRV-LOC-003, DSRV-LOC-023). Without a root the test environment is refused
+/// (DSRV-RTE-039): it would name the developer's installed app. The working directory plays no part (DSRV-LOC-025).
+// @spec DSRV-RTE-039, DSRV-LOC-003, DSRV-LOC-023
+pub fn resolve_layout(
     explicit: Option<PathBuf>,
     test_env: bool,
-    cwd: &std::path::Path,
-) -> Result<PathBuf, StartError> {
+    exe: &std::path::Path,
+) -> Result<Layout, StartError> {
     match explicit {
-        Some(root) => Ok(root),
+        Some(root) => Ok(Layout::Checkout { root }),
         None if test_env => Err(StartError::Root(
-            "COHOST_TEST_ENV is set but no workspace root was named: refusing to fall back to the workspace root of the working \
-             directory, which would be the repository's and hold the projections the developer's containers mount; a test must \
-             pass the root option, which the binary reads from COHOST_TEST_ROOT"
+            "COHOST_TEST_ENV is set but no checkout root was named: refusing to fall back to the installed app's resources; a test \
+             must pass the root option, which the binary reads from COHOST_TEST_ROOT"
                 .into(),
         )),
-        None => Ok(
-            cohost_config::paths::find_workspace_root(cwd).unwrap_or_else(|| cwd.to_path_buf())
-        ),
+        None => crate::locations::installed_layout(exe).map_err(StartError::Root),
     }
 }
 
@@ -433,8 +435,16 @@ pub async fn start(options: Options) -> Result<Handle, StartError> {
 /// that mode is valid in this one.
 // @spec DSRV-OWN-001
 pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handle, StartError> {
-    let cwd = std::env::current_dir().map_err(|e| StartError::Settings(e.to_string()))?;
-    let cwd = std::fs::canonicalize(&cwd).unwrap_or(cwd);
+    start_in(options, owner, None).await
+}
+
+/// `start_with_owner` over the layout `resolved` when the caller has already resolved it, as the start path has before it opened
+/// anything (DSRV-LOC-023): the server then resolves no layout of its own.
+pub(crate) async fn start_in(
+    options: Options,
+    owner: OwnerKey,
+    resolved: Option<Layout>,
+) -> Result<Handle, StartError> {
     // A process that `main` of the binary did not arm is a test run, whatever its environment says: it resolves no default location
     // that would reach the developer's own settings store, master key or workspace (DSRV-LOC-006, DSRV-LOC-007).
     let test_run = test_run_of(
@@ -463,7 +473,14 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
             "this is a test run and the {what} was not named: the server takes no default Redis address, so a test names its bus or its Redis URL"
         ))
     })?;
-    let root = resolve_root(options.root, test_run, &cwd)?;
+    let layout = match resolved {
+        Some(layout) => layout,
+        None => resolve_layout(
+            options.root,
+            test_run,
+            &std::env::current_exe().unwrap_or_default(),
+        )?,
+    };
     // The host helpers, when the options carry them: the program's place and the runner are settled before anything is opened, so a
     // refusal (DSRV-HLP-002, DSRV-HLP-003) ends the start with nothing started.
     let helper_stop_wait = options.helpers.as_ref().and_then(|h| h.stop_wait);
@@ -473,7 +490,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
             let program = crate::locations::helper_program(
                 config.program.as_deref(),
                 test_run,
-                &root,
+                &layout,
                 &std::env::temp_dir(),
                 &Surroundings::of_process(),
             )
@@ -487,7 +504,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
         options.ui_dir,
         test_run,
         "UI directory",
-        &locate_ui_dir(&cwd),
+        &layout.ui_dir(),
         checkout.as_deref(),
     )
     .map_err(StartError::Root)?;
@@ -495,7 +512,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
         options.docs_dir,
         test_run,
         "docs directory",
-        &locate_docs_dir(&cwd),
+        &layout.docs_dir(),
         checkout.as_deref(),
     )
     .map_err(StartError::Root)?;
@@ -506,10 +523,12 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
     let key_file = options.key_file.clone();
     let stack_key_file = options.key_file;
     let dir = data_dir.clone();
+    let seed_dir = layout.seed_dir();
     let models_data_dir = data_dir.clone();
-    let (settings, store) = tokio::task::spawn_blocking(move || read_settings(dir, key_file))
-        .await
-        .map_err(|e| StartError::Settings(e.to_string()))??;
+    let (settings, store) =
+        tokio::task::spawn_blocking(move || read_settings(dir, key_file, seed_dir))
+            .await
+            .map_err(|e| StartError::Settings(e.to_string()))??;
     let dispatch = match options.log {
         Log::Dispatch(d) => d,
         Log::Off => crate::logging::silent_dispatch(),
@@ -544,7 +563,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
             let given = config.env.clone();
             let env = given.unwrap_or_else(|| crate::stack::lossy_env(std::env::vars_os()));
             let ctx = StackContext {
-                root: root.clone(),
+                layout: layout.clone(),
                 read: crate::stack::read_of(store.clone()),
                 env,
                 data_dir: models_data_dir.clone(),
@@ -697,6 +716,7 @@ pub async fn start_with_owner(options: Options, owner: OwnerKey) -> Result<Handl
         gate: Gate::new(store.clone(), owner),
         links: UnlockLinks::new(),
         ui_dir,
+        installed: layout.checkout().is_none(),
         docs_dir,
         cohost_name: settings.cohost_name,
         store,

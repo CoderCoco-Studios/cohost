@@ -31,7 +31,7 @@ export interface StoreOptions {
   keyFile?: string;
   /** Which program opens the store: the dashboard's busy timeout is 250 ms, every other program's 5000 ms (STORE-DB-003). */
   profile?: "dashboard" | "other";
-  /** Where the seed examples are: `config/` under the workspace root by default (STORE-IO-005). */
+  /** Where the seed examples are; a store this call creates is refused when none is named (STORE-IO-005). */
   seedDir?: string;
   /** Whether a store this call creates is seeded; false for the new store that replaces a damaged one (STORE-TASK-006). */
   seed?: boolean;

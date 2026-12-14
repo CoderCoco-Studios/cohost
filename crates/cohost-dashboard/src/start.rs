@@ -25,7 +25,7 @@ use crate::recovery::{
     Cause, NoticeSink, Recovery, RecoveryDeps, StackOpsStop, StopAll, Valid, cause_of,
     recovery_address,
 };
-use crate::server::{Handle, Log, Options, StartError, start_with_owner};
+use crate::server::{Handle, Log, Options, StartError, start_in};
 use crate::setup::{Setup, SetupDeps};
 use crate::stack::{StackConfig, StackContext, lossy_env};
 use cohost_control::deliveries::control_token_refusal;
@@ -40,7 +40,7 @@ use cohost_store::store::{
 };
 use serde_json::Value;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::signal::unix::{Signal as OsSignal, SignalKind, signal};
@@ -488,7 +488,7 @@ fn recovery_stop(
     let env = given.unwrap_or_else(|| lossy_env(std::env::vars_os()));
     let (data, key) = (loc.data_dir.clone(), loc.key_file.clone());
     let ctx = StackContext {
-        root: loc.root.clone(),
+        layout: loc.layout.clone(),
         read: Arc::new(move || {
             let mut o = StoreOptions::new(&data);
             o.key_file = key.clone();
@@ -565,6 +565,7 @@ async fn run_recovery(r: Recover<'_>) -> RecoveryEnd {
         data_dir: r.loc.data_dir.clone(),
         key_file,
         ui_dir: r.loc.ui_dir.clone(),
+        installed: r.loc.layout.checkout().is_none(),
         advanced: r.flags.advanced,
         bound_port: Some(address.port),
         links: links.clone(),
@@ -788,6 +789,7 @@ async fn run_setup(r: SetUp<'_>) -> SetupEnd {
         data_dir: r.loc.data_dir.clone(),
         key_file,
         ui_dir: r.loc.ui_dir.clone(),
+        installed: r.loc.layout.checkout().is_none(),
         advanced: r.flags.advanced,
         bound_port: Some(address.port),
         links: links.clone(),
@@ -954,7 +956,7 @@ pub async fn start_dashboard(o: StartOptions) -> Started {
         && let Err(why) = crate::locations::helper_program(
             helpers.program.as_deref(),
             test_run,
-            &loc.root,
+            &loc.layout,
             &std::env::temp_dir(),
             &Surroundings::of_process(),
         )
@@ -1097,7 +1099,7 @@ impl Run {
             lan_host: self.lan_host.clone(),
             timeouts: self.timeouts,
             log: Log::Dispatch(self.dispatch.clone()),
-            root: Some(self.loc.root.clone()),
+            root: self.loc.layout.checkout().map(Path::to_path_buf),
             ui_dir: Some(self.loc.ui_dir.clone()),
             docs_dir: Some(self.loc.docs_dir.clone()),
             out: self.out.clone(),
@@ -1285,7 +1287,7 @@ impl Run {
             return Err(ended);
         }
         let options = self.options();
-        match start_with_owner(options, self.owner.clone()).await {
+        match start_in(options, self.owner.clone(), Some(self.loc.layout.clone())).await {
             Ok(handle) => {
                 // Told once normal mode's listeners are bound, and only when setup mode or recovery mode ran (DSRV-EMB-008,
                 // DSRV-EMB-026).
@@ -1338,12 +1340,10 @@ pub(crate) fn process_is_test_run() -> bool {
 /// The locations the start resolves from the ones named (DSRV-LOC-001 to DSRV-LOC-020), for the start and for the reads the caller
 /// is offered (DSRV-EMB-010, DSRV-EMB-018).
 pub(crate) fn resolve_process_locations(given: Given) -> Result<Locations, String> {
-    let cwd = std::env::current_dir().unwrap_or_default();
     resolve_locations(
         given,
         process_is_test_run(),
         &std::env::temp_dir(),
-        &cwd,
         &Surroundings::of_process(),
     )
 }

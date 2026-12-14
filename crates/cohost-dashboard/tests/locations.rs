@@ -1,9 +1,9 @@
 //! The location guard of the start path (DSRV-LOC-001 to -005): a pure function over the locations named, the system temporary
 //! directory and the working directory. Every path a test makes is in a fresh temporary directory; nothing outside is written.
 use cohost_dashboard::locations::{
-    Given, Locations, Surroundings, UNREACHABLE_BUS, armed, canonical_temp, given_from_env,
-    is_test_run, main_checkout_of, read_only_default, refuse_real_default, resolve_locations,
-    test_run_of, test_run_redis_url, unnamed_bus, unnamed_location,
+    Given, Layout, Locations, Surroundings, UNREACHABLE_BUS, armed, canonical_temp, given_from_env,
+    installed_layout, is_test_run, main_checkout_of, read_only_default, refuse_real_default,
+    resolve_locations, test_run_of, test_run_redis_url, unnamed_bus, unnamed_location,
 };
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -47,7 +47,6 @@ fn a_test_run_resolves_no_default_every_location_must_be_named() {
         Given::default(),
         true,
         temp.path(),
-        cwd.path(),
         &Surroundings::default(),
     )
     .unwrap_err();
@@ -55,8 +54,7 @@ fn a_test_run_resolves_no_default_every_location_must_be_named() {
     for (name, drop) in names() {
         let mut g = under(temp.path());
         drop(&mut g);
-        let why = resolve_locations(g, true, temp.path(), cwd.path(), &Surroundings::default())
-            .unwrap_err();
+        let why = resolve_locations(g, true, temp.path(), &Surroundings::default()).unwrap_err();
         assert!(why.contains(name), "{name}: {why}");
         assert!(why.contains("default"), "{why}");
     }
@@ -68,18 +66,11 @@ fn a_test_run_with_every_location_under_the_temporary_directory_is_accepted_and_
  {
     let temp = tempfile::tempdir().unwrap();
     let t = std::fs::canonicalize(temp.path()).unwrap();
-    let got = resolve_locations(
-        under(&t),
-        true,
-        &t,
-        Path::new("/"),
-        &Surroundings::default(),
-    )
-    .unwrap();
+    let got = resolve_locations(under(&t), true, &t, &Surroundings::default()).unwrap();
     assert_eq!(
         got,
         Locations {
-            root: t.join("ws"),
+            layout: Layout::Checkout { root: t.join("ws") },
             data_dir: t.join("ws/data"),
             key_file: Some(t.join("ws/keys/master.key")),
             ui_dir: t.join("ws/ui"),
@@ -103,8 +94,7 @@ fn a_test_run_refuses_a_location_outside_the_temporary_directory_whichever_it_is
     ] {
         let mut g = under(&t);
         set(&mut g, PathBuf::from("/usr/share/cohost-not-here"));
-        let why =
-            resolve_locations(g, true, &t, Path::new("/"), &Surroundings::default()).unwrap_err();
+        let why = resolve_locations(g, true, &t, &Surroundings::default()).unwrap_err();
         assert!(
             why.contains(name) && why.contains("temporary directory"),
             "{name}: {why}"
@@ -121,14 +111,14 @@ fn a_test_run_refuses_a_path_that_climbs_out_a_relative_one_and_a_link_that_leav
     let mut g = under(&t);
     g.data_dir = Some(t.join("ws/../../usr/data"));
     assert!(
-        resolve_locations(g, true, &t, Path::new("/"), &Surroundings::default())
+        resolve_locations(g, true, &t, &Surroundings::default())
             .unwrap_err()
             .contains("data directory")
     );
     let mut g = under(&t);
     g.key_file = Some(PathBuf::from("keys/master.key"));
     assert!(
-        resolve_locations(g, true, &t, Path::new("/"), &Surroundings::default())
+        resolve_locations(g, true, &t, &Surroundings::default())
             .unwrap_err()
             .contains("key file")
     );
@@ -137,14 +127,14 @@ fn a_test_run_refuses_a_path_that_climbs_out_a_relative_one_and_a_link_that_leav
     let mut g = under(&t);
     g.root = Some(t.join("out/ws"));
     assert!(
-        resolve_locations(g, true, &t, Path::new("/"), &Surroundings::default())
+        resolve_locations(g, true, &t, &Surroundings::default())
             .unwrap_err()
             .contains("root")
     );
     let mut g = under(&t);
     g.ui_dir = Some(t.join("out"));
     assert!(
-        resolve_locations(g, true, &t, Path::new("/"), &Surroundings::default())
+        resolve_locations(g, true, &t, &Surroundings::default())
             .unwrap_err()
             .contains("UI directory")
     );
@@ -160,42 +150,45 @@ fn a_test_run_refuses_every_location_when_the_temporary_directory_is_the_root_of
         ui_dir: Some(PathBuf::from("/usr/x/ui")),
         docs_dir: Some(PathBuf::from("/usr/x/docs")),
     };
-    let why = resolve_locations(
-        g,
-        true,
-        Path::new("/"),
-        Path::new("/"),
-        &Surroundings::default(),
-    )
-    .unwrap_err();
+    let why = resolve_locations(g, true, Path::new("/"), &Surroundings::default()).unwrap_err();
     assert!(why.contains("root of the file system"), "{why}");
     let gone = Path::new("/nonexistent-cohost-temp");
     let why = resolve_locations(
         under(Path::new("/tmp")),
         true,
         gone,
-        Path::new("/"),
         &Surroundings::default(),
     )
     .unwrap_err();
     assert!(why.contains("temporary directory"), "{why}");
 }
 
-// @spec DSRV-LOC-003, DSRV-RTE-030
+/// An installed app in a fresh temporary directory: `usr/bin/cohost` and the resources folder `usr/lib/cohost`.
+fn installed_app() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let usr = std::fs::canonicalize(dir.path()).unwrap().join("usr");
+    std::fs::create_dir_all(usr.join("bin")).unwrap();
+    std::fs::create_dir_all(usr.join("lib/cohost")).unwrap();
+    let exe = usr.join("bin/cohost");
+    std::fs::write(&exe, "").unwrap();
+    (dir, exe, usr.join("lib/cohost"))
+}
+
+// @spec DSRV-LOC-003, DSRV-LOC-024, DSRV-RTE-030
 #[test]
-fn outside_a_test_run_the_defaults_are_the_node_servers_and_a_named_location_stands() {
-    let cwd = tempfile::tempdir().unwrap();
-    let c = std::fs::canonicalize(cwd.path()).unwrap();
-    std::fs::write(c.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
-    std::fs::create_dir_all(c.join("sub/deeper")).unwrap();
+fn outside_a_test_run_the_named_checkout_gives_the_checkout_layout_and_a_named_location_stands() {
+    let c = PathBuf::from("/src/cohost");
     let temp = Path::new("/tmp");
     let owner = Surroundings {
         home_env: Some("/home/owner".into()),
         ..Surroundings::default()
     };
-    let got =
-        resolve_locations(Given::default(), false, temp, &c.join("sub/deeper"), &owner).unwrap();
-    assert_eq!(got.root, c);
+    let checkout = Given {
+        root: Some(c.clone()),
+        ..Given::default()
+    };
+    let got = resolve_locations(checkout.clone(), false, temp, &owner).unwrap();
+    assert_eq!(got.layout, Layout::Checkout { root: c.clone() });
     assert_eq!(
         got.data_dir,
         Path::new("/home/owner/.local/share/cohost"),
@@ -207,7 +200,7 @@ fn outside_a_test_run_the_defaults_are_the_node_servers_and_a_named_location_sta
         ..owner.clone()
     };
     let at = |around: &Surroundings| {
-        resolve_locations(Given::default(), false, temp, &c, around).map(|l| l.data_dir)
+        resolve_locations(checkout.clone(), false, temp, around).map(|l| l.data_dir)
     };
     assert_eq!(at(&xdg).unwrap(), Path::new("/xdg/cohost"));
     let db = Surroundings {
@@ -223,24 +216,121 @@ fn outside_a_test_run_the_defaults_are_the_node_servers_and_a_named_location_sta
     assert_eq!(got.ui_dir, c.join("services/dashboard/dist-ui"));
     assert_eq!(got.docs_dir, c.join("docs/.vitepress/dist"));
     assert_eq!(got.seed_dir, c.join("config"));
+    assert_eq!(got.layout.compose_dir(), c);
+    assert_eq!(got.layout.docker_dir(), c.join("docker"));
+    assert_eq!(
+        got.layout.helper(),
+        c.join("target/release/cohost-desktop-audio")
+    );
     let given = Given {
+        root: Some(c.clone()),
         data_dir: Some(PathBuf::from("/var/elsewhere/data")),
         key_file: Some(PathBuf::from("/var/elsewhere/key")),
-        ..Given::default()
+        ui_dir: Some(PathBuf::from("/var/elsewhere/ui")),
+        docs_dir: Some(PathBuf::from("/var/elsewhere/docs")),
     };
-    let got = resolve_locations(given, false, temp, &c, &Surroundings::default()).unwrap();
+    let got = resolve_locations(given, false, temp, &Surroundings::default()).unwrap();
     assert_eq!(
         got.data_dir,
         Path::new("/var/elsewhere/data"),
         "a named one stands, with no home"
     );
     assert_eq!(got.key_file, Some(PathBuf::from("/var/elsewhere/key")));
-    assert_eq!(got.root, c);
-    // With no workspace above, the working directory stands for the root.
-    let bare = tempfile::tempdir().unwrap();
-    let b = std::fs::canonicalize(bare.path()).unwrap();
-    let got = resolve_locations(Given::default(), false, temp, &b, &owner).unwrap();
-    assert_eq!(got.root, b);
+    assert_eq!(got.ui_dir, Path::new("/var/elsewhere/ui"));
+    assert_eq!(got.docs_dir, Path::new("/var/elsewhere/docs"));
+}
+
+// @spec DSRV-LOC-023, DSRV-LOC-024
+#[test]
+fn outside_a_test_run_with_no_checkout_the_installed_layout_is_found_from_the_executable() {
+    let (_dir, exe, resources) = installed_app();
+    let bin = exe.parent().unwrap().to_path_buf();
+    let around = Surroundings {
+        home_env: Some("/home/owner".into()),
+        exe: Some(exe.clone()),
+        ..Surroundings::default()
+    };
+    let got = resolve_locations(Given::default(), false, Path::new("/tmp"), &around).unwrap();
+    assert_eq!(
+        got.layout,
+        Layout::Installed {
+            resources: resources.clone(),
+            bin_dir: bin.clone()
+        }
+    );
+    assert_eq!(got.ui_dir, resources.join("ui"));
+    assert_eq!(got.docs_dir, resources.join("docs"));
+    assert_eq!(got.seed_dir, resources.join("seed"));
+    assert_eq!(got.layout.compose_dir(), resources.join("compose"));
+    assert_eq!(got.layout.docker_dir(), resources.join("docker"));
+    assert_eq!(got.layout.helper(), bin.join("cohost-desktop-audio"));
+    assert_eq!(got.layout.checkout(), None);
+    assert_eq!(got.data_dir, Path::new("/home/owner/.local/share/cohost"));
+    // Symbolic links to the executable are followed to where it lies.
+    let link_dir = tempfile::tempdir().unwrap();
+    let link = link_dir.path().join("cohost");
+    std::os::unix::fs::symlink(&exe, &link).unwrap();
+    assert_eq!(installed_layout(&link).unwrap(), got.layout);
+}
+
+// @spec DSRV-LOC-023
+#[test]
+fn an_executable_with_no_resources_folder_beside_it_is_refused_naming_the_folder() {
+    let (dir, exe, resources) = installed_app();
+    std::fs::remove_dir(&resources).unwrap();
+    std::fs::write(&resources, "not a folder").unwrap();
+    let around = Surroundings {
+        home_env: Some("/home/owner".into()),
+        exe: Some(exe),
+        ..Surroundings::default()
+    };
+    let why = resolve_locations(Given::default(), false, Path::new("/tmp"), &around).unwrap_err();
+    assert!(
+        why.contains(&resources.display().to_string()) && why.contains("install it again"),
+        "{why}"
+    );
+    drop(dir);
+    let why = resolve_locations(
+        Given::default(),
+        false,
+        Path::new("/tmp"),
+        &Surroundings {
+            home_env: Some("/home/owner".into()),
+            ..Surroundings::default()
+        },
+    )
+    .unwrap_err();
+    assert!(why.contains("resources folder"), "{why}");
+}
+
+// @spec DSRV-LOC-025
+#[test]
+fn every_location_is_the_same_whatever_the_working_directory() {
+    let (_dir, exe, _) = installed_app();
+    let around = Surroundings {
+        home_env: Some("/home/owner".into()),
+        exe: Some(exe),
+        ..Surroundings::default()
+    };
+    // The working directory is no input of the resolution (its signature takes none), and no source of the start path reads it.
+    let got = resolve_locations(Given::default(), false, Path::new("/tmp"), &around).unwrap();
+    assert!(matches!(got.layout, Layout::Installed { .. }));
+    let mut dirs = vec![PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+    while let Some(dir) = dirs.pop() {
+        for entry in std::fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "rs") {
+                let text = std::fs::read_to_string(&path).unwrap();
+                assert!(
+                    !text.contains("current_dir()"),
+                    "{} reads the working directory",
+                    path.display()
+                );
+            }
+        }
+    }
 }
 
 // @spec DSRV-LOC-004
@@ -313,7 +403,7 @@ fn a_test_run_refuses_a_root_a_data_directory_or_a_key_file_that_is_not_named_an
     assert_eq!(unnamed_location(true, Some(r), Some(d), Some(k)), Ok(()));
     assert_eq!(
         unnamed_location(true, None, Some(d), Some(k)),
-        Err("workspace root")
+        Err("checkout root")
     );
     assert_eq!(
         unnamed_location(true, Some(r), None, Some(k)),
@@ -364,7 +454,7 @@ fn a_temporary_directory_that_is_too_broad_is_refused_whatever_lies_under_it() {
     for temp in [home.clone(), b.join("home"), b.clone(), checkout.clone()] {
         let mut g = under(&temp);
         g.root = Some(temp.join("ws"));
-        let why = resolve_locations(g, true, &temp, Path::new("/"), &around).unwrap_err();
+        let why = resolve_locations(g, true, &temp, &around).unwrap_err();
         assert!(why.contains("temporary directory"), "{why}");
     }
     // A link to the home directory is followed.
@@ -558,14 +648,14 @@ fn a_dangling_link_at_or_above_a_location_is_refused_not_skipped() {
     ] {
         let mut g = under(&temp);
         g.data_dir = Some(set);
-        let why = resolve_locations(g, true, &temp, Path::new("/"), &around).expect_err(what);
+        let why = resolve_locations(g, true, &temp, &around).expect_err(what);
         assert!(why.contains("data directory"), "{what}: {why}");
     }
     // A link to a place inside the temporary directory that does not exist yet is refused as well: it cannot be resolved.
     std::os::unix::fs::symlink(temp.join("later"), temp.join("inside")).unwrap();
     let mut g = under(&temp);
     g.key_file = Some(temp.join("inside/master.key"));
-    assert!(resolve_locations(g, true, &temp, Path::new("/"), &around).is_err());
+    assert!(resolve_locations(g, true, &temp, &around).is_err());
 }
 
 // @spec DSRV-LOC-017
@@ -584,7 +674,7 @@ fn a_location_resolved_into_a_real_default_is_refused_by_the_guard_itself() {
     };
     let mut g = under(&temp);
     g.data_dir = Some(main.join("data"));
-    assert!(resolve_locations(g, true, &temp, Path::new("/"), &around).is_err());
+    assert!(resolve_locations(g, true, &temp, &around).is_err());
 }
 
 // @spec DSRV-LOC-014
@@ -623,13 +713,23 @@ fn the_binary_in_a_test_run_names_the_redis_url_it_was_passed_or_an_address_that
 
 // @spec DESK-PROC-022, DESK-PROC-023
 #[test]
-fn app_root_names_the_workspace_root_outside_a_test_run_and_is_refused_when_it_is_no_directory() {
+fn app_root_names_the_checkout_root_outside_a_test_run_and_is_refused_when_it_is_no_directory() {
     use cohost_dashboard::locations::given_with_app_root;
     let dir = std::env::temp_dir().join(format!("cohost-app-root-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     // Named, existing, outside a test run: the root stands and nothing else is named, so every location derives from it.
     let got = given_with_app_root(Given::default(), None, Some(dir.clone().into())).unwrap();
-    assert_eq!(got.root.as_deref(), Some(dir.as_path()));
+    assert_eq!(
+        got.root.as_deref(),
+        Some(std::fs::canonicalize(&dir).unwrap().as_path())
+    );
+    // A relative value is read once, into its canonical form, so nothing resolved later depends on the working directory.
+    let relative = given_with_app_root(Given::default(), None, os(".")).unwrap();
+    assert_eq!(
+        relative.root,
+        Some(std::fs::canonicalize(".").unwrap()),
+        "absolute"
+    );
     assert!(
         got.data_dir.is_none()
             && got.key_file.is_none()
@@ -637,14 +737,8 @@ fn app_root_names_the_workspace_root_outside_a_test_run_and_is_refused_when_it_i
             && got.docs_dir.is_none()
     );
     let t = std::env::temp_dir();
-    let located = resolve_locations(
-        got,
-        false,
-        &t,
-        Path::new("/somewhere/usr"),
-        &Surroundings::of_process(),
-    )
-    .unwrap();
+    let located = resolve_locations(got, false, &t, &Surroundings::of_process()).unwrap();
+    let dir = std::fs::canonicalize(&dir).unwrap();
     assert_eq!(located.seed_dir, dir.join("config"));
     let around = Surroundings::of_process();
     let home =
@@ -686,4 +780,26 @@ fn app_root_names_the_workspace_root_outside_a_test_run_and_is_refused_when_it_i
         );
     }
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+// @spec DESK-PROC-024
+#[test]
+fn with_no_app_root_the_app_names_no_checkout_and_the_start_uses_the_installed_layout() {
+    use cohost_dashboard::locations::given_with_app_root;
+    let (_dir, exe, resources) = installed_app();
+    let around = Surroundings {
+        home_env: Some("/home/owner".into()),
+        exe: Some(exe),
+        ..Surroundings::default()
+    };
+    for unset in [None, os("")] {
+        let given = given_with_app_root(Given::default(), None, unset).unwrap();
+        assert_eq!(given.root, None);
+        let got = resolve_locations(given, false, Path::new("/tmp"), &around).unwrap();
+        assert!(
+            matches!(&got.layout, Layout::Installed { resources: r, .. } if *r == resources),
+            "{:?}",
+            got.layout
+        );
+    }
 }

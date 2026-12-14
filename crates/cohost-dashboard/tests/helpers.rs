@@ -14,7 +14,7 @@ use cohost_dashboard::helpers::{
     Tail, read_lines, runner_refusal,
 };
 use cohost_dashboard::locations::{
-    HELPER_PROGRAM, Surroundings, helper_program, helper_program_from_env,
+    HELPER_PROGRAM, Layout, Surroundings, helper_program, helper_program_from_env,
 };
 use cohost_dashboard::{Handle, Log, Options, StartError, start};
 use cohost_store::store::{Profile, Store};
@@ -1251,15 +1251,26 @@ fn around() -> Surroundings {
 
 // @spec DSRV-HLP-002
 #[test]
-fn the_helpers_program_is_under_the_workspace_root_outside_a_test_run_and_only_a_named_one_under_the_temporary_directory_in_one()
+fn the_helpers_program_is_the_layouts_outside_a_test_run_and_only_a_named_one_under_the_temporary_directory_in_one()
  {
     let temp = std::env::temp_dir();
-    let root = Path::new("/srv/cohost");
-    // Outside a test run: the default under the root, or the one named.
+    let checkout = Path::new("/srv/cohost");
+    let root = &Layout::Checkout {
+        root: checkout.to_path_buf(),
+    };
+    // Outside a test run: the layout's helper, or the one named.
     assert_eq!(HELPER_PROGRAM, "target/release/cohost-desktop-audio");
     assert_eq!(
         helper_program(None, false, root, &temp, &around()).unwrap(),
-        Some(root.join("target/release/cohost-desktop-audio"))
+        Some(checkout.join("target/release/cohost-desktop-audio"))
+    );
+    let installed = Layout::Installed {
+        resources: PathBuf::from("/opt/cohost/usr/lib/cohost"),
+        bin_dir: PathBuf::from("/opt/cohost/usr/bin"),
+    };
+    assert_eq!(
+        helper_program(None, false, &installed, &temp, &around()).unwrap(),
+        Some(PathBuf::from("/opt/cohost/usr/bin/cohost-desktop-audio"))
     );
     assert_eq!(
         helper_program(

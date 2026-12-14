@@ -1,8 +1,8 @@
 //! The UI bundle: `GET /`, `GET`/`HEAD` for `/assets/*` and `/favicon.svg`. Ported from `services/dashboard/test/static.test.ts`
 //! (DASH-SRV-HTTP-001, DASH-SRV-BUILD-001, -003, -004, -005).
 mod common;
-use cohost_dashboard::files::locate_ui_dir;
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
+use cohost_dashboard::locations::Layout;
 use cohost_dashboard::routes;
 use common::*;
 use std::path::{Path, PathBuf};
@@ -18,12 +18,17 @@ struct Site {
 }
 
 async fn serve_named(ui: &Path, name: &str, keep: tempfile::TempDir) -> Site {
+    serve_in(ui, name, keep, false).await
+}
+
+async fn serve_in(ui: &Path, name: &str, keep: tempfile::TempDir, installed: bool) -> Site {
     let mut app = build_app(
         open_store(keep.path(), None),
         ui.to_path_buf(),
         keep.path().join("no-docs"),
     );
     app.cohost_name = name.to_string();
+    app.installed = installed;
     let app = Arc::new(app);
     let listeners = start_listeners(ListenerOptions {
         router: routes::router(app),
@@ -305,32 +310,44 @@ async fn with_no_built_index_get_slash_is_a_503_dashboard_not_built_page_naming_
     assert_eq!(get(s.port, "/").await.status, 503);
 }
 
-// @spec DASH-SRV-BUILD-001
+// @spec DASH-SRV-BUILD-003
 #[test]
-fn the_ui_directory_is_services_dashboard_dist_ui_under_the_workspace_root_or_the_working_directory()
- {
-    let here = std::env::current_dir().unwrap();
-    assert!(
-        locate_ui_dir(&here).ends_with("services/dashboard/dist-ui"),
-        "{}",
-        locate_ui_dir(&here).display()
+fn the_ui_directory_is_the_layouts_dist_ui_in_a_checkout_and_ui_in_an_install() {
+    let checkout = Layout::Checkout {
+        root: PathBuf::from("/src/cohost"),
+    };
+    assert_eq!(
+        checkout.ui_dir(),
+        PathBuf::from("/src/cohost/services/dashboard/dist-ui")
     );
-    // Found from below the workspace root, it is the workspace's, not the working directory's.
+    let installed = Layout::Installed {
+        resources: PathBuf::from("/opt/cohost/usr/lib/cohost"),
+        bin_dir: PathBuf::from("/opt/cohost/usr/bin"),
+    };
+    assert_eq!(
+        installed.ui_dir(),
+        PathBuf::from("/opt/cohost/usr/lib/cohost/ui")
+    );
+}
+
+// @spec DASH-SRV-BUILD-005
+#[tokio::test]
+async fn in_an_installed_app_the_not_built_page_says_to_install_again_and_names_no_build_command() {
     let dir = tempfile::tempdir().unwrap();
-    let root = dir.path().canonicalize().unwrap();
-    std::fs::write(root.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
-    std::fs::create_dir_all(root.join("crates/x")).unwrap();
-    assert_eq!(
-        locate_ui_dir(&root.join("crates/x")),
-        root.join("services/dashboard/dist-ui")
-    );
-    // With no workspace root above it, the working directory stands in.
-    let alone = tempfile::tempdir().unwrap();
-    let alone = alone.path().canonicalize().unwrap();
-    assert_eq!(
-        locate_ui_dir(&alone),
-        alone.join("services/dashboard/dist-ui")
-    );
+    let s = serve_in(&dir.path().join("nowhere"), "Coco", dir, true).await;
+    let r = get(s.port, "/").await;
+    assert_eq!(r.status, 503);
+    assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
+    let body = r.text();
+    assert!(body.contains("<title>Dashboard not built</title>"));
+    assert!(body.contains("Install the release again"), "{body}");
+    assert!(!body.contains("mise"), "{body}");
+    for banned in ["<script", "<link", "src=", "href=", "@import", "url("] {
+        assert!(
+            !body.to_lowercase().contains(banned),
+            "loads something: {banned}"
+        );
+    }
 }
 
 // @spec DASH-SRV-HTTP-004

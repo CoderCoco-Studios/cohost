@@ -423,13 +423,31 @@ fn a_seed_that_does_not_validate_refuses_the_store_and_leaves_no_file() {
 
 // @spec STORE-IO-005
 #[test]
+fn a_new_store_whose_opener_names_no_seed_directory_is_refused_before_anything_is_made() {
+    let e = env();
+    let mut o = e.opts();
+    o.seed = true;
+    o.seed_dir = None;
+    let err = Store::open(&o).err().unwrap();
+    assert_eq!(err.kind, "store-seed");
+    assert!(err.message.contains("seed directory"), "{}", err.message);
+    assert!(!e.data.join("store/cohost.db").exists(), "no store file");
+    assert!(!e.key.exists(), "no master key");
+    // An existing store needs none.
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    o.seed_dir = Some(root.join("config"));
+    drop(Store::open(&o).unwrap());
+    o.seed_dir = None;
+    assert!(Store::open(&o).unwrap().config().unwrap()["cohost"]["name"].is_string());
+}
+
+// @spec STORE-IO-005
+#[test]
 fn the_examples_in_the_repository_validate_as_a_seed() {
     let e = env();
     let mut o = e.opts();
     o.seed = true;
-    let root =
-        cohost_config::paths::find_workspace_root(std::path::Path::new(env!("CARGO_MANIFEST_DIR")))
-            .unwrap();
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     o.seed_dir = Some(root.join("config"));
     let s = Store::open(&o).unwrap();
     let c: Value = s.config().unwrap();

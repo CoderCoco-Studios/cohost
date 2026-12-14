@@ -1,13 +1,4 @@
-import { nativeConfigDir, nativeDataDir, nativeFindWorkspaceRoot } from "./native.js";
-
-/**
- * Walk up from `start` to the nearest dir containing pnpm-workspace.yaml.
- * The `dev:<service>` mise tasks and the memory one-shots run with cwd set to the package dir, so cwd alone isn't the repo root.
- * The Rust implementation is `crates/cohost-config` (native-core).
- */
-export function findWorkspaceRoot(start?: string): string | undefined {
-  return nativeFindWorkspaceRoot(start);
-}
+import { nativeConfigDir, nativeDataDir } from "./native.js";
 
 /**
  * The folder that holds the unit's projection, `settings.json`: the one the process's `--config-dir <path>` (or

@@ -336,6 +336,8 @@ pub struct RecoveryDeps {
     pub key_file: PathBuf,
     /// The built UI.
     pub ui_dir: PathBuf,
+    /// Whether the app runs in the installed layout (DASH-SRV-BUILD-005).
+    pub installed: bool,
     /// The `--advanced` flag `GET /services/control` reports.
     pub advanced: bool,
     /// The port the recovery listener is bound to: a valid answer says `moved` when the normal dashboard will listen elsewhere.
@@ -876,13 +878,14 @@ async fn handle(
     };
     let (method, headers, path) = (&parts.method, &parts.headers, target.path.as_str());
     let ui = {
-        let (dir, m, h, t) = (
+        let (dir, installed, m, h, t) = (
             rec.d.ui_dir.clone(),
+            rec.d.installed,
             method.clone(),
             headers.clone(),
             target.clone(),
         );
-        blocking(move || handle_ui(&dir, "cohost", &m, &h, &t)).await?
+        blocking(move || handle_ui(&dir, installed, "cohost", &m, &h, &t)).await?
     };
     if let Some(r) = ui {
         return r;
@@ -1572,6 +1575,7 @@ mod cause_watch_tests {
             data_dir: dir.path().join("data"),
             key_file: dir.path().join("key"),
             ui_dir: dir.path().join("ui"),
+            installed: false,
             advanced: false,
             bound_port: None,
             links: Arc::new(crate::access::UnlockLinks::new()),

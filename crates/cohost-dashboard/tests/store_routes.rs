@@ -529,6 +529,7 @@ async fn in_setup_mode_the_route_answers_409_naming_the_setup_screen_and_changes
         data_dir: data.clone(),
         key_file: dir.path().join("key/master.key"),
         ui_dir: dir.path().join("no-ui"),
+        installed: false,
         advanced: false,
         bound_port: None,
         links: Arc::new(UnlockLinks::new()),

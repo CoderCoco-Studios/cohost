@@ -3,11 +3,14 @@ import assert from "node:assert/strict";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { outboxPath, sha256Hex } from "@cohost/config";
 import { openStore, type StoreOptions } from "@cohost/store";
 import { runUnit } from "../src/run-unit.js";
 
 const quiet = { warn: () => {} };
+/** The checkout's seed examples, which a new store is seeded from (STORE-IO-005). */
+const seedDir = fileURLToPath(new URL("../../../config", import.meta.url));
 
 /** A checkout root with `services/<unit>/`, a sandboxed store and an entry script that reports what it was started with. */
 async function world(unit: string, entryName = "probe.js", exit = 7) {
@@ -15,7 +18,7 @@ async function world(unit: string, entryName = "probe.js", exit = 7) {
   const root = join(base, "ws");
   mkdirSync(join(root, "services", unit), { recursive: true });
   const data = join(base, "data");
-  const store: StoreOptions = { ...quiet, dataDir: data, keyFile: join(base, "key", "master.key") };
+  const store: StoreOptions = { ...quiet, seedDir, dataDir: data, keyFile: join(base, "key", "master.key") };
   const s = await openStore(store);
   assert.ok(s.write({ secrets: { "voice.openai.api_key": "sk-voice" } }).ok);
   s.setToken();
@@ -107,7 +110,7 @@ test("with no store, or a store that holds no control token, the runner creates 
   assert.equal(existsSync(keyFile), false, "no master key is created");
 
   // A store the app's setup has not finished: seeded, with no control token.
-  (await openStore({ ...quiet, dataDir: data, keyFile })).close();
+  (await openStore({ ...quiet, seedDir, dataDir: data, keyFile })).close();
   const errs = await run();
   assert.match(errs.join("\n"), /set up in the app/);
   assert.doesNotMatch(errs.join("\n"), /mise run/);

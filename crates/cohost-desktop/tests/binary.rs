@@ -98,7 +98,7 @@ struct World {
     port: u16,
 }
 
-/// A workspace root in a fresh temporary directory with a seeded store, a token and free ports, and a `bin` holding an inert `docker`.
+/// A checkout root in a fresh temporary directory with a seeded store, a token and free ports, and a `bin` holding an inert `docker`.
 fn world(invalid: bool) -> World {
     world_logging(invalid, None)
 }
@@ -205,7 +205,7 @@ fn a_test_run_with_no_root_named_ends_with_status_1_a_fatal_line_and_the_nonce_w
     c.env_remove("COHOST_TEST_ROOT").current_dir(&empty);
     let mut run = spawn(c);
     let line = run.line(|l| l.contains("the dashboard cannot start"));
-    assert!(line.contains("workspace root"), "{line}");
+    assert!(line.contains("checkout root"), "{line}");
     assert_eq!(run.wait(20), Some(1));
     assert_eq!(
         std::fs::read_dir(&empty).unwrap().count(),
@@ -854,7 +854,7 @@ fn the_binary_starts_the_helper_with_the_key_on_standard_input_alone_reads_both_
         env.contains("COHOST_TEST_ENV"),
         "the helper has the dashboard's own environment"
     );
-    // Its working directory is the workspace root: the files it wrote by relative names are there.
+    // Its working directory is the data directory: the files it wrote by relative names are there.
     let e = helper_entry(w.port);
     assert_eq!(
         (e["state"].as_str(), e["pid"].as_u64()),

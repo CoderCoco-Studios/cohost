@@ -3,7 +3,7 @@
 // ones the port dropped, each named here with why.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { existsSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readRepo, repoRoot } from "./helpers/mise.js";
 import { facadeSurface } from "./helpers/facade-surface.js";
@@ -13,6 +13,7 @@ const DROPPED: Record<string, Record<string, string>> = {
   config: {
     schemaAt: "answered a zod schema, and the settings schema is the crate's (CORE-SCH-001)",
     settableSchema: "answered a zod schema, and the settings schema is the crate's (CORE-SCH-001)",
+    findWorkspaceRoot: "walked up to a pnpm-workspace.yaml; no location depends on a workspace root (config CFG-DIR-011)",
     unknownKeys: "compared a raw tree with a zod-parsed one; the crate reads unknown keys against its schema, exported as unknownConfigKeys (CORE-SCH-007)",
   },
   store: {
@@ -40,5 +41,17 @@ test("every function and class method a facade exported before the port keeps it
     }
     const changed = was.filter(([name, nature]) => DROPPED[pkg]![name] === undefined && now.get(name) !== nature).map(([name, nature]) => `${name}: ${nature} before, ${now.get(name) ?? "not exported"} now`);
     assert.deepEqual(changed, [], `@cohost/${pkg}`);
+  }
+});
+
+// @spec CFG-DIR-011
+test("no non-test source of @cohost/config looks up a workspace root", () => {
+  const dir = join(repoRoot, "packages/config/src");
+  for (const name of readdirSync(dir, { recursive: true }) as string[]) {
+    if (!name.endsWith(".ts")) continue;
+    const text = readFileSync(join(dir, name), "utf8");
+    for (const banned of ["findWorkspaceRoot", "find_workspace_root", "pnpm-workspace.yaml"]) {
+      assert.ok(!text.includes(banned), `${name} names ${banned}`);
+    }
   }
 });

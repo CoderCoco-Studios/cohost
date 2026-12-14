@@ -7,8 +7,9 @@ use cohost_control::manifest::service_manifest;
 use cohost_dashboard::events::Json;
 use cohost_dashboard::feed::{BusReach, Feed, FeedOptions, StackLogBody, StackSource};
 use cohost_dashboard::listeners::{ListenerOptions, Listeners, Timeouts, start_listeners};
+use cohost_dashboard::locations::Layout;
 use cohost_dashboard::routes;
-use cohost_dashboard::server::{StartError, resolve_root, root_from_env};
+use cohost_dashboard::server::{StartError, resolve_layout, root_from_env};
 use cohost_dashboard::settings::{expected_revision, refused_write, warning_header};
 use cohost_dashboard::storewrite::{boundary_text, from_boundary, timer_wait, write_with_retry};
 use cohost_store::error::StoreIssue;
@@ -56,7 +57,7 @@ async fn site(running: &[&str]) -> Site {
     site_as(running, Profile::Other).await
 }
 
-/// A site over a store seeded from the examples, with the workspace root at `<temp>/ws`, which is not the store's data directory.
+/// A site over a store seeded from the examples, with the checkout root at `<temp>/ws`, which is not the store's data directory.
 async fn site_as(running: &[&str], profile: Profile) -> Site {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("ws");
@@ -831,31 +832,37 @@ async fn a_write_whose_blocker_leaves_during_the_retries_commits_and_a_conflict_
 
 // ----------------------------------------------------------------------------------------------------------- the root
 
-// @spec DSRV-RTE-039
+// @spec DSRV-RTE-039, DSRV-LOC-003, DSRV-LOC-023
 #[test]
-fn the_root_is_the_explicit_one_else_the_nearest_workspace_root_and_never_a_guess_in_the_test_environment()
+fn the_layout_is_the_explicit_checkout_else_the_installed_app_and_never_a_guess_in_the_test_environment()
  {
     let dir = tempfile::tempdir().unwrap();
-    let ws = dir.path().join("a");
-    let deep = ws.join("b/c");
-    std::fs::create_dir_all(&deep).unwrap();
-    std::fs::write(ws.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
+    let usr = dir.path().canonicalize().unwrap().join("usr");
+    std::fs::create_dir_all(usr.join("bin")).unwrap();
+    std::fs::create_dir_all(usr.join("lib/cohost")).unwrap();
+    let exe = usr.join("bin/cohost");
+    std::fs::write(&exe, "").unwrap();
     let explicit = dir.path().join("named");
     for test_env in [false, true] {
         assert_eq!(
-            resolve_root(Some(explicit.clone()), test_env, &deep).unwrap(),
-            explicit
+            resolve_layout(Some(explicit.clone()), test_env, &exe).unwrap(),
+            Layout::Checkout {
+                root: explicit.clone()
+            }
         );
     }
-    assert_eq!(resolve_root(None, false, &deep).unwrap(), ws);
-    let bare = dir.path().join("bare");
-    std::fs::create_dir_all(&bare).unwrap();
     assert_eq!(
-        resolve_root(None, false, &bare).unwrap(),
-        bare,
-        "no workspace above: the directory itself"
+        resolve_layout(None, false, &exe).unwrap(),
+        Layout::Installed {
+            resources: usr.join("lib/cohost"),
+            bin_dir: usr.join("bin")
+        }
     );
-    match resolve_root(None, true, &deep) {
+    match resolve_layout(None, false, &dir.path().join("elsewhere/cohost")) {
+        Err(StartError::Root(m)) => assert!(m.contains("cannot be resolved"), "{m}"),
+        other => panic!("{other:?}"),
+    }
+    match resolve_layout(None, true, &exe) {
         Err(StartError::Root(m)) => {
             assert!(m.contains("COHOST_TEST_ENV") && m.contains("root"), "{m}");
         }

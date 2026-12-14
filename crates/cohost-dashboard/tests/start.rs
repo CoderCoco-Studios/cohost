@@ -385,7 +385,7 @@ async fn a_control_token_in_the_environment_is_refused_with_nothing_bound_and_a_
     assert!(!rig.log.messages().iter().any(|m| m == SETUP_MODE));
     assert!(rig.port_is_free());
 
-    // A `.env` in the workspace root that defines one is read by nobody.
+    // A `.env` in the checkout root that defines one is read by nobody.
     let rig = usable();
     std::fs::create_dir_all(&rig.root).unwrap();
     std::fs::write(rig.root.join(".env"), format!("CONTROL_TOKEN={value}\n")).unwrap();
@@ -1180,7 +1180,7 @@ async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_
     failed(start_dashboard(o).await);
     let fatals = rig.fatals();
     assert!(
-        fatals[0].contains("workspace root was not named")
+        fatals[0].contains("checkout root was not named")
             && fatals[0].contains("no default location"),
         "{fatals:?}"
     );
@@ -1218,7 +1218,7 @@ async fn a_location_that_is_not_named_or_not_under_the_temporary_directory_ends_
     failed(start_dashboard(o).await);
     let line = rig.out.text();
     assert!(
-        line.contains("the dashboard cannot start: ") && line.contains("workspace root"),
+        line.contains("the dashboard cannot start: ") && line.contains("checkout root"),
         "{line}"
     );
     assert!(!rig.paths.dir.path().join("logs").exists());
@@ -1648,7 +1648,7 @@ async fn the_server_in_a_process_that_is_not_armed_refuses_a_root_a_data_directo
  {
     for (what, drop) in [
         (
-            "workspace root",
+            "checkout root",
             (|o: &mut Options| o.root = None) as fn(&mut Options),
         ),
         ("data directory", |o| o.data_dir = None),

@@ -1217,8 +1217,8 @@ async fn server(plan: Option<Plan>, setup: Setup) -> Up {
             lan_host: Some("127.0.0.1".into()),
             timeouts: Timeouts::default(),
             log: setup.log.clone().map_or(Log::Off, Log::Dispatch),
-            ui_dir: None,
-            docs_dir: None,
+            ui_dir: Some(w.data.join("no-ui")),
+            docs_dir: Some(w.data.join("no-docs")),
             out: Arc::new(common::Capture::default()),
             feed: FeedConfig {
                 bus: Some(bus.clone() as Arc<dyn BusPort>),

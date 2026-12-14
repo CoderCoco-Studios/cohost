@@ -1,30 +1,12 @@
 //! The directories the loader and the services resolve (CFG-DIR-001, CFG-DIR-002, CFG-DIR-006 to CFG-DIR-010).
-use cohost_config::paths::{
-    config_dir_arg, config_dir_in, data_dir_in, find_workspace_root, home_dir_of,
-};
+use cohost_config::paths::{config_dir_arg, config_dir_in, data_dir_in, home_dir_of};
 use std::fs;
 use std::path::Path;
 use std::path::PathBuf;
 
+/// A workspace file in `dir`: no location the crate resolves depends on one (CFG-DIR-011).
 fn workspace(dir: &Path) {
     fs::write(dir.join("pnpm-workspace.yaml"), "packages: []\n").unwrap();
-}
-
-// @spec CFG-DIR-001
-#[test]
-fn the_workspace_root_is_the_nearest_directory_holding_pnpm_workspace_yaml() {
-    let root = tempfile::tempdir().unwrap();
-    workspace(root.path());
-    let deep = root.path().join("services/cortex");
-    fs::create_dir_all(&deep).unwrap();
-    assert_eq!(find_workspace_root(&deep), Some(root.path().to_path_buf()));
-}
-
-// @spec CFG-DIR-001
-#[test]
-fn no_workspace_root_is_none() {
-    let dir = tempfile::tempdir().unwrap();
-    assert_eq!(find_workspace_root(dir.path()), None);
 }
 
 fn args(list: &[&str]) -> Vec<String> {
@@ -226,30 +208,6 @@ fn the_test_environment_names_its_own_data_dir_and_has_no_default() {
     );
 }
 
-// @spec CFG-DIR-001
-#[test]
-fn the_walk_starts_from_the_directory_a_path_with_dot_segments_names() {
-    let root = tempfile::tempdir().unwrap();
-    workspace(root.path());
-    fs::create_dir_all(root.path().join("packages")).unwrap();
-    assert_eq!(
-        find_workspace_root(&root.path().join("packages/..")),
-        Some(root.path().to_path_buf())
-    );
-    assert_eq!(
-        find_workspace_root(&root.path().join("packages/./.")),
-        Some(root.path().to_path_buf())
-    );
-    // `sub/nested/..` names `sub`, so a workspace file in `nested` is not above the start.
-    let nested = root.path().join("sub/nested");
-    fs::create_dir_all(&nested).unwrap();
-    workspace(&nested);
-    assert_eq!(
-        find_workspace_root(&nested.join("..")),
-        Some(root.path().to_path_buf())
-    );
-}
-
 // @spec CFG-DIR-001, CFG-DIR-002, CFG-DIR-006
 #[test]
 fn a_directory_named_with_dot_segments_or_relative_to_the_working_directory_is_resolved() {
@@ -286,4 +244,35 @@ fn a_directory_named_with_dot_segments_or_relative_to_the_working_directory_is_r
         data_dir_in(false, None, Some("/a/./b/../c"), None, &cwd).unwrap(),
         Path::new("/a/c/cohost")
     );
+}
+
+/// The non-test Rust source of the crate, file by file.
+fn sources(dir: &Path, out: &mut Vec<(PathBuf, String)>) {
+    for e in fs::read_dir(dir).unwrap() {
+        let p = e.unwrap().path();
+        if p.is_dir() {
+            sources(&p, out);
+        } else if p.extension().is_some_and(|x| x == "rs") {
+            out.push((p.clone(), fs::read_to_string(&p).unwrap()));
+        }
+    }
+}
+
+// @spec CFG-DIR-011
+#[test]
+fn neither_the_crate_nor_its_node_binding_looks_up_a_workspace_root() {
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let mut files = Vec::new();
+    sources(&crates.join("cohost-config/src"), &mut files);
+    sources(&crates.join("cohost-config-node/src"), &mut files);
+    assert!(files.len() > 5);
+    for (path, text) in files {
+        for name in [
+            "find_workspace_root",
+            "findWorkspaceRoot",
+            "pnpm-workspace.yaml",
+        ] {
+            assert!(!text.contains(name), "{} names {name}", path.display());
+        }
+    }
 }

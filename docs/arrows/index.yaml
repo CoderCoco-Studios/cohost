@@ -615,7 +615,7 @@ arrows:
     blocks: [control-plane, dashboard/server, dashboard/host, dashboard/shell, dashboard/settings, deployment, module-contract, shared-runtime, memory/reflection, memory/runtime, chat, avatar]
     blockedBy: [config]
     detail: settings-store.md
-    next: "78 specs: 77 [x], 1 [ ], 0 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. Open: STORE-DB-007, whose mechanism is built and which has no migration until schema version 2."
+    next: "78 specs: 78 [x], 0 [ ], 0 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. The migration runner (STORE-DB-007) is tested with steps of its own; the build has no migration until schema version 2."
     drift: null
 
 

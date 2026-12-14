@@ -35,6 +35,9 @@ pub struct ContainerStatus {
     /// The isolation overrides the container was started with (`COHOST_ISOLATION`: names of the manifest with non-empty values), an
     /// empty map when it sets none; `None` where `status_with_restarts` could not read them.
     pub overrides: Option<BTreeMap<String, String>>,
+    /// The cohost version the container's image carries (its `dev.codercoco.cohost.version` label), when `status_with_restarts` read
+    /// one (CTRL-STACK-067).
+    pub version: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -132,8 +135,12 @@ pub const REMOVE_TIMEOUT_MS: u64 = 120_000;
 pub const STATUS_TIMEOUT_MS: u64 = 10_000;
 pub const STOP_TIMEOUT_MS: u64 = 300_000;
 
-/// One line per container: Compose service, restart count and the environment as a JSON array of `NAME=value` entries.
-pub const INSPECT_FORMAT: &str = "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{json .Config.Env}}";
+/// The image label that names the cohost version an image was built for (deployment DEPLOY-IMG-016, DEPLOY-COMPOSE-045).
+pub const VERSION_LABEL: &str = "dev.codercoco.cohost.version";
+
+/// One line per container: Compose service, restart count, the version label as a JSON string (empty when the image has none) and
+/// the environment as a JSON array of `NAME=value` entries.
+pub const INSPECT_FORMAT: &str = "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{json (index .Config.Labels \"dev.codercoco.cohost.version\")}} {{json .Config.Env}}";
 
 pub(crate) fn is_container_id(s: &str) -> bool {
     (12..=64).contains(&s.len())
@@ -473,7 +480,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
     /// `status` plus each container's Compose restart count and isolation overrides, read with two more fixed commands (`ps -q`, then
     /// one `docker inspect` over the ids it printed). A failure of either leaves the status as `status` returned it. The inspect
     /// output holds every container's whole environment, tokens included: only the isolation data is kept from it.
-    // @spec CTRL-STACK-014, CTRL-STACK-016, CTRL-STACK-058
+    // @spec CTRL-STACK-014, CTRL-STACK-016, CTRL-STACK-058, CTRL-STACK-067
     pub async fn status_with_restarts(&self) -> StackStatus {
         match &self.hooks {
             None => self.read_with_restarts().await,
@@ -518,11 +525,15 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
             return st;
         };
         let mut counts: BTreeMap<String, u64> = BTreeMap::new();
+        let mut versions: BTreeMap<String, String> = BTreeMap::new();
         let mut overrides: BTreeMap<String, Option<BTreeMap<String, String>>> = BTreeMap::new();
         for line in output.stdout.split('\n') {
-            let Some((service, count, env)) = inspect_line(js_trim(line)) else {
+            let Some((service, count, version, env)) = inspect_line(js_trim(line)) else {
                 continue;
             };
+            if let Some(v) = version {
+                versions.insert(service.to_string(), v);
+            }
             let c = counts.entry(service.to_string()).or_insert(0);
             *c = (*c).max(count);
             let iso = isolation_of(env);
@@ -548,6 +559,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
                         ContainerStatus {
                             restart_count: Some(*n),
                             overrides: found,
+                            version: versions.get(&c.service).cloned(),
                             ..c
                         }
                     }
@@ -557,13 +569,14 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
         }
     }
 
-    /// The same as `launch`, reported under kind `rebuild`: both build, so images never lag the code.
-    // @spec CTRL-STACK-013
+    /// In a checkout the same as `launch`, reported under kind `rebuild`; in an install it pulls every image again and builds the
+    /// engines (CTRL-STACK-066).
+    // @spec CTRL-STACK-013, CTRL-STACK-066
     pub async fn rebuild(&self) -> StackResult {
         self.bring_up(StackActionKind::Rebuild).await
     }
 
-    // @spec CTRL-STACK-002, CTRL-STACK-003, CTRL-STACK-004, CTRL-STACK-005, CTRL-STACK-018
+    // @spec CTRL-STACK-002, CTRL-STACK-003, CTRL-STACK-004, CTRL-STACK-005, CTRL-STACK-018, CTRL-STACK-065
     pub async fn launch(&self) -> StackResult {
         self.bring_up(StackActionKind::Launch).await
     }
@@ -659,31 +672,15 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
         }
     }
 
-    // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-020, CTRL-STACK-033, CTRL-STACK-034, CTRL-STACK-037, CTRL-STACK-038
-    async fn bring_up(&self, kind: StackActionKind) -> StackResult {
-        let failed = |detail: String| StackResult {
-            ok: false,
-            detail: Some(detail),
-            ..Default::default()
-        };
-        // CTRL-STACK-037: before the projections, in its own words.
-        if let Some(r) = self.runtime.builder.dot_env_refusal() {
-            return failed(r);
-        }
-        let before = match self.runtime.provision.before().await {
-            Ok(b) => b,
-            Err(d) => return failed(d),
-        };
-        // CTRL-STACK-033: each launch and rebuild detects the GPU again.
-        self.runtime.builder.detect_gpu(&before.plan.stack).await;
-        let plan = before.plan.clone();
-        if let Some(removal) = self.remove_derived_off(kind, &plan).await {
-            return failed(removal);
-        }
-        self.phase(kind, "compose-build");
-        let warn = self.warn.clone();
-        ensure_logs_dir(&self.data_dir, &move |m| warn(m)); // CTRL-RUNTIME-016
-
+    /// Runs a pull or an `up` of a launch or rebuild as a start-scope command with its output split into lines per stream, decoded and
+    /// passed to `on_output` (CTRL-STACK-020, CTRL-STACK-038, CTRL-STACK-039); `Err` is the failure's detail (CTRL-STACK-002).
+    // @spec CTRL-STACK-020, CTRL-STACK-038, CTRL-STACK-039
+    async fn streamed(
+        &self,
+        kind: StackActionKind,
+        args: &[&str],
+        plan: &StartPlan,
+    ) -> Result<(), String> {
         // One splitter per stream: a partial line of standard output is never joined to one of standard error.
         let state = Arc::new(Mutex::new(UpState::default()));
         let on_output = self.on_output.clone();
@@ -729,20 +726,8 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
                 chunk_emit(stream, l);
             }
         });
-        let up = self
-            .compose(
-                &[
-                    "--progress",
-                    "json",
-                    "up",
-                    "-d",
-                    "--build",
-                    "--remove-orphans",
-                ],
-                LAUNCH_TIMEOUT_MS,
-                Some(&plan),
-                Some(exec_output),
-            )
+        let ran = self
+            .compose(args, LAUNCH_TIMEOUT_MS, Some(plan), Some(exec_output))
             .await;
         for stream in [OutputStream::Stdout, OutputStream::Stderr] {
             let rest = {
@@ -756,7 +741,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
                 emit(stream, l);
             }
         }
-        if let Err(f) = up {
+        if let Err(f) = ran {
             // Compose ends a failed build with its error object; the line that says why is the last of its message.
             let (last_error, last_text) = {
                 let st = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -775,7 +760,64 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
                 .into_iter()
                 .find(|t| !t.is_empty())
                 .unwrap_or_default();
-            return failed(slice_utf16(&detail, 500));
+            return Err(slice_utf16(&detail, 500));
+        }
+        Ok(())
+    }
+
+    // @spec CTRL-RUNTIME-016, CTRL-RUNTIME-014, CTRL-RUNTIME-018, CTRL-STACK-002, CTRL-STACK-033, CTRL-STACK-034, CTRL-STACK-037, CTRL-STACK-065, CTRL-STACK-066
+    async fn bring_up(&self, kind: StackActionKind) -> StackResult {
+        let failed = |detail: String| StackResult {
+            ok: false,
+            detail: Some(detail),
+            ..Default::default()
+        };
+        // CTRL-STACK-037: before the projections, in its own words.
+        if let Some(r) = self.runtime.builder.dot_env_refusal() {
+            return failed(r);
+        }
+        let before = match self.runtime.provision.before().await {
+            Ok(b) => b,
+            Err(d) => return failed(d),
+        };
+        // CTRL-STACK-033: each launch and rebuild detects the GPU again.
+        self.runtime.builder.detect_gpu(&before.plan.stack).await;
+        let plan = before.plan.clone();
+        if let Some(removal) = self.remove_derived_off(kind, &plan).await {
+            return failed(removal);
+        }
+        let checkout = self.runtime.builder.checkout();
+        if !checkout {
+            // CTRL-STACK-065, CTRL-STACK-066: the installed images come from the registry; the engines are built by `up`.
+            self.phase(kind, "pulling");
+            let policy = if kind == StackActionKind::Rebuild {
+                "always"
+            } else {
+                "missing"
+            };
+            let pull = [
+                "--progress",
+                "json",
+                "pull",
+                "--ignore-buildable",
+                "--policy",
+                policy,
+            ];
+            if let Err(detail) = self.streamed(kind, &pull, &plan).await {
+                return failed(detail);
+            }
+        }
+        self.phase(kind, "compose-build");
+        let warn = self.warn.clone();
+        ensure_logs_dir(&self.data_dir, &move |m| warn(m)); // CTRL-RUNTIME-016
+        // CTRL-STACK-002: a checkout builds on every launch; an install builds only on a rebuild (the engines).
+        let mut up = vec!["--progress", "json", "up", "-d"];
+        if checkout || kind == StackActionKind::Rebuild {
+            up.push("--build");
+        }
+        up.push("--remove-orphans");
+        if let Err(detail) = self.streamed(kind, &up, &plan).await {
+            return failed(detail);
         }
         let delivered = before.after(None).await; // CTRL-RUNTIME-018
         if !delivered.ok {
@@ -940,10 +982,12 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
     }
 }
 
-/// `<service> <count> <env json>` of one `docker inspect --format` line.
-fn inspect_line(line: &str) -> Option<(&str, u64, &str)> {
+/// `<service> <count> <version json> <env json>` of one `docker inspect --format` line; the version is `None` when the label is absent,
+/// empty or not a JSON string.
+fn inspect_line(line: &str) -> Option<(&str, u64, Option<String>, &str)> {
     let (service, rest) = line.split_once(' ')?;
-    let (count, env) = rest.split_once(' ')?;
+    let (count, rest) = rest.split_once(' ')?;
+    let (version, env) = rest.split_once(' ')?;
     if service.is_empty()
         || env.is_empty()
         || count.is_empty()
@@ -951,7 +995,68 @@ fn inspect_line(line: &str) -> Option<(&str, u64, &str)> {
     {
         return None;
     }
-    Some((service, count.parse().unwrap_or(u64::MAX), env))
+    let version = serde_json::from_str::<String>(version)
+        .ok()
+        .filter(|v| !v.is_empty());
+    Some((service, count.parse().unwrap_or(u64::MAX), version, env))
+}
+
+/// The versions of a stack of another version than the app's `app` (CTRL-STACK-068): every distinct `version` the containers carry,
+/// sorted by semantic-version precedence, when at least one differs from `app`; `None` when none carries one or all carry `app`.
+// @spec CTRL-STACK-068
+pub fn stack_versions(status: &StackStatus, app: &str) -> Option<Vec<String>> {
+    let mut found: Vec<String> = Vec::new();
+    for v in status.services.iter().filter_map(|c| c.version.as_ref()) {
+        if !found.contains(v) {
+            found.push(v.clone());
+        }
+    }
+    if found.iter().all(|v| v == app) {
+        return None;
+    }
+    found.sort_by(|a, b| semver_cmp(a, b));
+    Some(found)
+}
+
+/// Semantic-version precedence (semver.org §11): the numeric core, then a pre-release below its release, pre-release identifiers
+/// compared numerically when both are numbers and as text otherwise, build metadata ignored; text that is not a version sorts as
+/// text after every version.
+pub fn semver_cmp(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    fn parse(v: &str) -> Option<(Vec<u64>, Option<Vec<&str>>)> {
+        let v = v.split_once('+').map_or(v, |(x, _)| x);
+        let (core, pre) = match v.split_once('-') {
+            Some((c, p)) => (c, Some(p.split('.').collect::<Vec<_>>())),
+            None => (v, None),
+        };
+        let nums: Option<Vec<u64>> = core.split('.').map(|n| n.parse().ok()).collect();
+        let nums = nums.filter(|n| n.len() == 3)?;
+        Some((nums, pre))
+    }
+    match (parse(a), parse(b)) {
+        (Some((ca, pa)), Some((cb, pb))) => ca.cmp(&cb).then_with(|| match (pa, pb) {
+            (None, None) => Ordering::Equal,
+            (None, Some(_)) => Ordering::Greater,
+            (Some(_), None) => Ordering::Less,
+            (Some(x), Some(y)) => {
+                for (i, j) in x.iter().zip(y.iter()) {
+                    let o = match (i.parse::<u64>(), j.parse::<u64>()) {
+                        (Ok(m), Ok(n)) => m.cmp(&n),
+                        (Ok(_), Err(_)) => Ordering::Less,
+                        (Err(_), Ok(_)) => Ordering::Greater,
+                        _ => i.cmp(j),
+                    };
+                    if o != Ordering::Equal {
+                        return o;
+                    }
+                }
+                x.len().cmp(&y.len())
+            }
+        }),
+        (Some(_), None) => Ordering::Less,
+        (None, Some(_)) => Ordering::Greater,
+        (None, None) => a.cmp(b),
+    }
 }
 
 /// An exit code: any JSON number that is a whole number, as JavaScript's `typeof === "number"` accepts `1` and `1.0` alike.

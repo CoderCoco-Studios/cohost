@@ -372,3 +372,15 @@ test("the rows sit in a fixed-height scrolling region before the failure block a
   const css = readFileSync(new URL("../../ui/src/styles/services.css", import.meta.url), "utf8");
   assert.match(css, /\.launch-rows\s*\{[^}]*\bheight:\s*[^;]+;[^}]*overflow-y:\s*auto/);
 });
+
+// @spec DASH-HOST-UI-085
+test("while the running action pulls, the dialog shows Pulling images beside its outcome; at other phases and once ended it does not", async () => {
+  const { app } = await boot("#body");
+  push(app, record());
+  const outcome = () => dialog().querySelector(".launch-outcome")?.textContent ?? "";
+  assert.ok(!/Pulling images/.test(outcome()), "compose-build reads no phase");
+  raw(app, stack({ state: "starting", action: { kind: "launch", phase: "pulling", startedAt: 1 } }));
+  assert.match(outcome(), /Launch running · Pulling images/);
+  push(app, record({ running: false, ok: true }));
+  assert.ok(!/Pulling images/.test(outcome()), outcome());
+});

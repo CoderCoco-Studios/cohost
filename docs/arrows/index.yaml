@@ -436,7 +436,7 @@ arrows:
     blocks: []
     blockedBy: []
     detail: ../intent/dashboard/dashboard-design.md
-    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 746 specs: 727 [x], 13 [ ], 6 [D]; each leaf's entry names what is open."
+    next: "Sub-HLD over eight leaves; owns no specs. The leaves hold 746 specs: 731 [x], 9 [ ], 6 [D]; each leaf's entry names what is open."
     drift: null
 
   dashboard/server:
@@ -459,8 +459,8 @@ arrows:
     blocks: []
     blockedBy: [config, control-plane, settings-store]
     detail: dashboard/host.md
-    next: "138 specs: 134 [x], 4 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. No open spec."
-    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DASH-HOST-STACK, DASH-HOST-UI specs and code follow in the same stack."
+    next: "138 specs: 138 [x], 0 [ ], 0 [D]. The installed-app specs (docs/decisions/installed-app.md: the stack version notice and the pulling phase) are implemented; the specs added since the last audit are not covered by it."
+    drift: null
 
   dashboard/shell:
     status: MAPPED
@@ -543,8 +543,8 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "159 specs: 146 [x], 11 [ ], 2 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface), and `@cohost/control` holds the container healthcheck and the unit runner alone. 2 of the [x] lines are retired numbers (CTRL-RUNTIME-015, CTRL-STACK-019). Deferred: CTRL-LAT-009 and -010."
-    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; CTRL-STACK specs and code follow in the same stack."
+    next: "159 specs: 157 [x], 0 [ ], 2 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented; CTRL-STACK-015, the live launch test, runs only where a Docker daemon is reachable. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface), and `@cohost/control` holds the container healthcheck and the unit runner alone. 2 of the [x] lines are retired numbers (CTRL-RUNTIME-015, CTRL-STACK-019). Deferred: CTRL-LAT-009 and -010."
+    drift: null
 
   deployment:
     status: MAPPED

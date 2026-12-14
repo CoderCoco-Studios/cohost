@@ -12,7 +12,7 @@ use cohost_control::provision::NoProvision;
 use cohost_control::runtime::ComposeRuntimeOptions;
 use cohost_control::stack::{
     ContainerStatus, DockerState, RunningAction, StackController, StackControllerOptions,
-    StackStatus, stack_state,
+    StackStatus, semver_cmp, stack_state, stack_versions,
 };
 use common::{Run, ScriptExec, fail, out};
 use serde_json::{Value, json};
@@ -345,7 +345,11 @@ fn two_rows() -> Vec<Result<String, String>> {
 // @spec CTRL-STACK-014
 #[tokio::test]
 async fn restart_counts_come_from_ps_q_then_one_inspect_over_the_ids() {
-    let inspect = format!("cortex 7 {}\nredis 0 {}\n", env_json(&[]), env_json(&[]));
+    let inspect = format!(
+        "cortex 7 \"\" {}\nredis 0 \"\" {}\n",
+        env_json(&[]),
+        env_json(&[])
+    );
     let h = harness(
         two_rows(),
         Some(Ok(format!("{ID_A}\n{ID_B}\n"))),
@@ -386,7 +390,7 @@ async fn restart_counts_come_from_ps_q_then_one_inspect_over_the_ids() {
     let inspect = runs.iter().find(|r| r.args[0] == "inspect").unwrap();
     assert_eq!(
         inspect.args,
-        ["inspect", "--format", "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{json .Config.Env}}", ID_A, ID_B].map(String::from)
+        ["inspect", "--format", "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{json (index .Config.Labels \"dev.codercoco.cohost.version\")}} {{json .Config.Env}}", ID_A, ID_B].map(String::from)
     );
     assert_eq!(inspect.timeout_ms, Some(10_000));
 }
@@ -400,7 +404,7 @@ async fn only_ids_shaped_like_container_ids_reach_the_argv() {
             "{ID_A}\n--privileged\n; rm -rf /\nzz\n{}\n",
             "G".repeat(12)
         ))),
-        Some(Ok(format!("redis 1 {}\n", env_json(&[])))),
+        Some(Ok(format!("redis 1 \"\" {}\n", env_json(&[])))),
         None,
     );
     h.stack.status_with_restarts().await;
@@ -409,9 +413,10 @@ async fn only_ids_shaped_like_container_ids_reach_the_argv() {
     assert_eq!(inspect.args[3..], [ID_A.to_string()]);
 }
 
-// @spec CTRL-STACK-014
+// @spec CTRL-STACK-014, CTRL-STACK-067
 #[tokio::test]
-async fn a_failing_ps_q_or_inspect_leaves_the_status_without_counts_and_docker_down_skips_both() {
+async fn a_failing_ps_q_or_inspect_leaves_the_status_without_counts_or_versions_and_docker_down_skips_both()
+ {
     let plain = vec![ContainerStatus {
         service: "redis".into(),
         status: "running".into(),
@@ -469,7 +474,7 @@ async fn overrides_keep_only_the_isolation_names_of_the_manifest_with_a_value() 
         ["cortex", "avatar", "redis", "voice"].map(|s| json!({"Service": s, "State": "running"}));
     let inspect = [
         format!(
-            "cortex 0 {}",
+            "cortex 0 \"\" {}",
             env_json(&[
                 "TOKEN=hunter2",
                 &iso(
@@ -478,11 +483,11 @@ async fn overrides_keep_only_the_isolation_names_of_the_manifest_with_a_value() 
             ])
         ),
         format!(
-            "avatar 2 {}",
+            "avatar 2 \"\" {}",
             env_json(&[&iso(json!({"AVATAR_DRIVER": "null"})), "LLM_PROVIDER=mock"])
         ),
-        format!("redis 0 {}", env_json(&[])),
-        format!("voice 0 {}", env_json(&[&iso(json!(""))])),
+        format!("redis 0 \"\" {}", env_json(&[])),
+        format!("voice 0 \"\" {}", env_json(&[&iso(json!(""))])),
     ]
     .join("\n");
     let h = harness(ok_ps(&rows), Some(Ok(ID_A.into())), Some(Ok(inspect)), None);
@@ -526,7 +531,7 @@ async fn an_entry_that_is_not_a_json_object_leaves_the_container_without_overrid
             one,
             Some(Ok(ID_A.into())),
             Some(Ok(format!(
-                "redis 3 {}\n",
+                "redis 3 \"\" {}\n",
                 env_json(&[&format!("COHOST_ISOLATION={entry}")])
             ))),
             None,
@@ -548,7 +553,7 @@ async fn an_entry_that_is_not_a_json_object_leaves_the_container_without_overrid
     let none = harness(
         one,
         Some(Ok(ID_A.into())),
-        Some(Ok("redis 3 null\n".into())),
+        Some(Ok("redis 3 \"\" null\n".into())),
         None,
     )
     .stack
@@ -990,7 +995,7 @@ async fn a_restart_count_beyond_u64_is_kept_as_the_largest_count() {
         one,
         Some(Ok(ID_A.into())),
         Some(Ok(format!(
-            "redis 99999999999999999999 {}\n",
+            "redis 99999999999999999999 \"\" {}\n",
             env_json(&[])
         ))),
         None,
@@ -1029,7 +1034,7 @@ async fn status_hooks_see_each_status_read_and_each_restart_count_read_once_and_
     let h = harness(
         ok_ps(std::slice::from_ref(&row)),
         Some(Ok("aaaaaaaaaaaa\n".into())),
-        Some(Ok("redis 2 []\n".into())),
+        Some(Ok("redis 2 \"\" []\n".into())),
         None,
     );
     let hooks = Arc::new(Counting(Mutex::default()));
@@ -1087,4 +1092,102 @@ async fn a_runtime_copy_that_cannot_be_written_is_docker_unavailable_and_an_acti
     let r = h.stack.stop_all().await;
     assert_eq!((r.ok, r.detail.as_deref()), (false, Some(detail.as_str())));
     assert!(h.exec.runs().is_empty(), "nothing ran");
+}
+
+// @spec CTRL-STACK-067
+#[tokio::test]
+async fn each_container_reports_the_version_label_of_its_image_and_none_when_it_has_none() {
+    let rows = ["chat", "redis", "voice"].map(|s| json!({"Service": s, "State": "running"}));
+    let inspect = [
+        format!("chat 0 \"0.2.0\" {}", env_json(&[])),
+        format!("redis 0 \"\" {}", env_json(&[])),
+        format!("voice 1 not-json {}", env_json(&[])),
+    ]
+    .join("\n");
+    let h = harness(ok_ps(&rows), Some(Ok(ID_A.into())), Some(Ok(inspect)), None);
+    let got: Vec<(String, Option<String>, Option<u64>)> = h
+        .stack
+        .status_with_restarts()
+        .await
+        .services
+        .into_iter()
+        .map(|c| (c.service, c.version, c.restart_count))
+        .collect();
+    assert_eq!(
+        got,
+        [
+            ("chat".to_string(), Some("0.2.0".to_string()), Some(0)),
+            ("redis".to_string(), None, Some(0)),
+            ("voice".to_string(), None, Some(1)),
+        ]
+    );
+}
+
+// @spec CTRL-STACK-068
+#[test]
+fn the_stack_versions_are_reported_only_when_one_differs_from_the_apps_sorted_by_precedence() {
+    let with = |versions: &[Option<&str>]| StackStatus {
+        docker: DockerState {
+            ok: true,
+            detail: None,
+        },
+        services: versions
+            .iter()
+            .enumerate()
+            .map(|(i, v)| ContainerStatus {
+                service: format!("s{i}"),
+                status: if i % 2 == 0 { "running" } else { "exited" }.into(),
+                version: v.map(String::from),
+                ..Default::default()
+            })
+            .collect(),
+    };
+    assert_eq!(stack_versions(&with(&[]), "0.2.0"), None);
+    assert_eq!(stack_versions(&with(&[None, None]), "0.2.0"), None);
+    assert_eq!(
+        stack_versions(&with(&[Some("0.2.0"), None, Some("0.2.0")]), "0.2.0"),
+        None
+    );
+    assert_eq!(
+        stack_versions(
+            &with(&[
+                Some("0.10.0"),
+                Some("0.2.0"),
+                Some("0.2.0-rc.1"),
+                None,
+                Some("0.9.1"),
+                Some("0.2.0")
+            ]),
+            "0.2.0"
+        ),
+        Some(
+            ["0.2.0-rc.1", "0.2.0", "0.9.1", "0.10.0"]
+                .map(String::from)
+                .to_vec()
+        ),
+        "the app's own is listed when a container carries it; an exited container counts"
+    );
+    assert_eq!(
+        stack_versions(&with(&[Some("0.1.0")]), "0.2.0"),
+        Some(vec!["0.1.0".to_string()]),
+        "the app's own is not listed when no container carries it"
+    );
+    let order = [
+        "1.0.0-alpha",
+        "1.0.0-alpha.1",
+        "1.0.0-alpha.beta",
+        "1.0.0-beta.2",
+        "1.0.0-beta.11",
+        "1.0.0-rc.1",
+        "1.0.0",
+    ];
+    for w in order.windows(2) {
+        assert_eq!(
+            semver_cmp(w[0], w[1]),
+            std::cmp::Ordering::Less,
+            "{} < {}",
+            w[0],
+            w[1]
+        );
+    }
 }

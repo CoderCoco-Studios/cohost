@@ -251,3 +251,27 @@ pub fn checkout(dir: &std::path::Path) -> cohost_control::compose::ComposeFiles 
     }
     cohost_control::compose::ComposeFiles::checkout(dir)
 }
+
+/// The prefix of a checkout's Compose command: the base file and the development overlay (CTRL-STACK-064), no GPU overlay.
+#[allow(dead_code)]
+pub fn checkout_base() -> Vec<String> {
+    [
+        "compose",
+        "-f",
+        "docker-compose.yml",
+        "-f",
+        "docker-compose.build.yml",
+    ]
+    .map(String::from)
+    .to_vec()
+}
+
+/// The prefix of a checkout's observe-scope command: every profile (CTRL-STACK-032).
+#[allow(dead_code)]
+pub fn checkout_observe() -> Vec<String> {
+    let mut v = checkout_base();
+    for p in cohost_control::compose::COMPOSE_PROFILES {
+        v.extend(["--profile".to_string(), p.to_string()]);
+    }
+    v
+}

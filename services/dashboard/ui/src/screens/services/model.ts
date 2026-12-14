@@ -54,8 +54,10 @@ export function sortServices(list: readonly ServiceHealth[], off: ReadonlyMap<st
   return [...list.filter(attn), ...list.filter((s) => !attn(s))];
 }
 
-/** What a stack action's phase means, in words (DASH-HOST-UI-020). */
+/** What a stack action's phase means, in words (DASH-HOST-UI-020, DASH-HOST-UI-085). */
+// @spec DASH-HOST-UI-085
 export function phaseWords(phase: string): string {
+  if (phase === "pulling") return "Pulling images";
   if (phase === "removing") return "removing the containers of services turned off";
   if (phase === "compose-build") return "building images and starting containers";
   if (phase === "waiting") return "waiting for every service";
@@ -63,10 +65,17 @@ export function phaseWords(phase: string): string {
   return phase; // `stopping`, `running`, `restarting <service>` read as they are
 }
 
-/** The step of a launch or rebuild: 1 while removing and building, 2 while waiting; other kinds have none. */
+/** The step of a launch or rebuild: 1 while removing, pulling and building, 2 while waiting; other kinds have none. */
 export function stackStep(kind: StackActionKind, phase: string): 1 | 2 | undefined {
   if (kind !== "launch" && kind !== "rebuild") return undefined;
   return phase === "waiting" ? 2 : 1;
+}
+
+/** The stack card's notice of a stack of another cohost version than the app (DASH-HOST-UI-084), or none while the versions agree. */
+export function versionNotice(v: StackSnapshot["version"] | undefined): string | undefined {
+  if (!v?.stack?.length) return undefined;
+  const found = v.stack.length === 1 ? `version ${v.stack[0]}` : `versions ${v.stack.join(", ")}`;
+  return `The stack runs cohost ${found}; this app is ${v.app}. Launch brings it to ${v.app}.`;
 }
 
 /** A container of the stack snapshot. */

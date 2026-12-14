@@ -8,7 +8,7 @@ import { Status, stackStatus } from "../../components/Status";
 import { useAction, useApi, useFeed } from "../../state/hooks";
 import type { StackActionKind } from "../../state/types";
 import { memoryRunning, offServices } from "../../state/derive";
-import { KIND_LABEL, MAINTENANCE, MEMORY_RUNNING, STARTED, blockReason, healthySummary, phaseWords, sentOutcome, stackCause, stackStep, type Ask, type MaintenanceKind, type SentAction } from "./model";
+import { KIND_LABEL, MAINTENANCE, MEMORY_RUNNING, STARTED, blockReason, healthySummary, phaseWords, sentOutcome, stackCause, stackStep, versionNotice, type Ask, type MaintenanceKind, type SentAction } from "./model";
 import { Since } from "./Since";
 
 const ASK: Record<StackActionKind, Ask> = {
@@ -32,7 +32,7 @@ const DETAILS: Partial<Record<StackActionKind, string>> = { launch: "Last launch
  * runs or Docker is unavailable.
  * The containers that send no heartbeat are rows of the Services table, not listed here (DASH-HOST-UI-065).
  */
-// @spec DASH-HOST-UI-017, DASH-HOST-UI-018, DASH-HOST-UI-019, DASH-HOST-UI-020, DASH-HOST-UI-063, DASH-HOST-UI-068, DASH-HOST-UI-078, DASH-HOST-UI-079, DASH-HOST-UI-080
+// @spec DASH-HOST-UI-017, DASH-HOST-UI-018, DASH-HOST-UI-019, DASH-HOST-UI-020, DASH-HOST-UI-063, DASH-HOST-UI-068, DASH-HOST-UI-078, DASH-HOST-UI-079, DASH-HOST-UI-080, DASH-HOST-UI-084, DASH-HOST-UI-085
 export function StackCard() {
   const api = useApi();
   const stack = useFeed((f) => f.stack);
@@ -65,6 +65,7 @@ export function StackCard() {
   const ended = act.state.kind === "ok" ? sentOutcome(sent, last) : undefined;
   const shown = asking !== null && act.state.kind === "error" ? { kind: "idle" as const } : ended ? { kind: "ok" as const, message: ended } : act.state;
   const ask = asking ? ASK[asking] : null;
+  const notice = versionNotice(stack?.version);
 
   const refusal = (kind: StackActionKind): string | undefined => blocked ?? (isMaintenance(kind) ? besideMemory : undefined);
   const button = (kind: StackActionKind, label: string, variant?: "primary" | "danger") => (
@@ -86,6 +87,12 @@ export function StackCard() {
                 {stackCause(stack).join(" ")}
                 {last ? <>{` Last action: ${last.kind} finished `}<Since at={last.finishedAt} words />{`, ${last.ok ? "ok" : `failed${last.detail ? `: ${last.detail}` : ""}`}.`}</> : null}
               </p>
+              {notice ? (
+                <div role="status" className="note note-warn row stack-version">
+                  <span>{notice}</span>
+                  {button("launch", "Launch")}
+                </div>
+              ) : null}
               {stack.action ? (
                 <div role="group" aria-label="Running action" className="note note-build">
                   <strong>{KIND_LABEL[stack.action.kind]}</strong>

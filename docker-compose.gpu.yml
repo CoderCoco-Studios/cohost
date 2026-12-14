@@ -1,7 +1,7 @@
 # NVIDIA GPU overlay. Works on native Linux (nvidia-container-toolkit) and on
 # Docker Desktop / docker-ce inside WSL2 (driver lives on the Windows side).
 # The control plane adds `-f docker-compose.gpu.yml` to every Compose command when the setting stack.gpu is `on`, or `auto`
-# and Docker reports an `nvidia` runtime (control-plane CTRL-STACK-033). The app (`mise run app`) runs every one of them.
+# and Docker reports an `nvidia` runtime (control-plane CTRL-STACK-033). The cohost app runs every one of them.
 
 x-gpu: &gpu  # @spec DEPLOY-COMPOSE-010
   deploy:

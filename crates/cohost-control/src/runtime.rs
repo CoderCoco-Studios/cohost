@@ -99,7 +99,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
     pub fn new(o: ComposeRuntimeOptions<E, S>) -> Self {
         let (exec, root, env) = (
             o.compose.exec.clone(),
-            o.compose.cwd.clone(),
+            o.compose.runtime_dir(),
             o.compose.env.clone(),
         );
         Self {

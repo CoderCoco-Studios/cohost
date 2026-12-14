@@ -104,6 +104,14 @@ COPY --from=prod /app/node_modules ./node_modules
 COPY --from=prod /app/packages ./packages
 COPY --from=prod /app/services ./services
 COPY --from=build /app/build/runtime ./
+# The app's version labels the image: the app reads dev.codercoco.cohost.version from a running container to tell a stack of
+# another version (control-plane CTRL-STACK-067), and the source label links the published package to the repository. A build
+# names the version or fails. Taken after the copies, so a new version reuses every layer above. @spec DEPLOY-IMG-016
+ARG VERSION
+RUN test -n "$VERSION" || { echo "the build argument VERSION is required: the cohost version this image is built at" >&2; exit 1; }
+LABEL dev.codercoco.cohost.version="${VERSION}" \
+      org.opencontainers.image.version="${VERSION}" \
+      org.opencontainers.image.source="https://github.com/CoderCoco-Studios/cohost"
 # The unit's projection is bind-mounted at /app/config at runtime, and the Compose file's command names that folder with
 # --config-dir (see docker-compose.yml); this default command names none, so it reads /app/config, `config` under the
 # image's working directory. @spec DEPLOY-IMG-002

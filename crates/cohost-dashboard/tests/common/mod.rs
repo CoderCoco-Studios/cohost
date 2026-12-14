@@ -607,3 +607,25 @@ pub async fn read_response(s: &mut TcpStream) -> Resp {
         .unwrap();
     Resp { body, ..r }
 }
+
+/// Stub Compose and container files of a checkout at `root`, so the stack can write its runtime copy (CTRL-STACK-062) when a test
+/// drives the real controller over a scripted executor. Written once; a second call keeps them.
+pub fn checkout_files(root: &Path) {
+    for (rel, text) in [
+        ("docker-compose.yml", "name: cohost\nservices: {}\n"),
+        ("docker-compose.gpu.yml", "services: {}\n"),
+        ("docker-compose.build.yml", "services: {}\n"),
+        (
+            "docker/tts-pocket/entrypoint.sh",
+            "#!/bin/sh\nexec \"$@\"\n",
+        ),
+        ("docker/stt-nemotron/Dockerfile", "FROM scratch\n"),
+        ("docker/stt-kyutai/Dockerfile", "FROM scratch\n"),
+    ] {
+        let path = root.join(rel);
+        if !path.exists() {
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, text).unwrap();
+        }
+    }
+}

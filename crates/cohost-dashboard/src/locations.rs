@@ -49,6 +49,16 @@ impl Layout {
     pub fn docker_dir(&self) -> PathBuf {
         self.under("docker", "docker")
     }
+    /// The Compose files' and container files' directories the stack is handed, with the checkout root in the checkout layout
+    /// (DSRV-LOC-024; control-plane CTRL-STACK-062, CTRL-STACK-064).
+    // @spec DSRV-LOC-024
+    pub fn compose_files(&self) -> cohost_control::compose::ComposeFiles {
+        cohost_control::compose::ComposeFiles {
+            compose_dir: self.compose_dir(),
+            docker_dir: self.docker_dir(),
+            checkout: self.checkout().map(Path::to_path_buf),
+        }
+    }
     /// The desktop audio helper's program.
     pub fn helper(&self) -> PathBuf {
         match self {

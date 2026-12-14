@@ -59,10 +59,11 @@ function dockerfiles(dir = "docker"): string[] {
 const lines = (rel: string) => read(rel).split("\n");
 
 // @spec DEPLOY-ENG-001, DEPLOY-ENG-002, DEPLOY-ENG-003
-test("each engine server is built, not pulled, and its image is cohost-<service>:<upstream version>", () => {
-  assert.equal(POCKET.image, "cohost-tts-pocket:4.0.1");
-  assert.equal(NEMOTRON.image, "cohost-stt-nemotron:0.3.0");
-  assert.equal(KYUTAI.image, "cohost-stt-kyutai:0.6.4");
+test("each engine server is built, not pulled, and its image is cohost-<service>:<upstream version>-<app version>", () => {
+  const app = "${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}";
+  assert.equal(POCKET.image, `cohost-tts-pocket:4.0.1-${app}`);
+  assert.equal(NEMOTRON.image, `cohost-stt-nemotron:0.3.0-${app}`);
+  assert.equal(KYUTAI.image, `cohost-stt-kyutai:0.6.4-${app}`);
   for (const [name, s] of Object.entries(ENGINES)) assert.ok(contextOf(s), `${name} has a build context`);
 });
 

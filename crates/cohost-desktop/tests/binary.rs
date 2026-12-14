@@ -109,6 +109,18 @@ fn world_logging(invalid: bool, level: Option<&str>) -> World {
     let root = base.path().join("ws");
     let keys = root.join("keys");
     std::fs::create_dir_all(&keys).unwrap();
+    // The checkout's Compose and container files, as stubs, so the stack can write its runtime copy (CTRL-STACK-062).
+    for (rel, text) in [
+        ("docker-compose.yml", "name: cohost\nservices: {}\n"),
+        ("docker-compose.gpu.yml", "services: {}\n"),
+        ("docker-compose.build.yml", "services: {}\n"),
+        ("docker/tts-pocket/entrypoint.sh", "#!/bin/sh\n"),
+        ("docker/stt-nemotron/Dockerfile", "FROM scratch\n"),
+        ("docker/stt-kyutai/Dockerfile", "FROM scratch\n"),
+    ] {
+        std::fs::create_dir_all(root.join(rel).parent().unwrap()).unwrap();
+        std::fs::write(root.join(rel), text).unwrap();
+    }
     std::fs::set_permissions(&keys, std::os::unix::fs::PermissionsExt::from_mode(0o700)).unwrap();
     let mut o = StoreOptions::new(&root.join("data"));
     o.key_file = Some(keys.join("master.key"));

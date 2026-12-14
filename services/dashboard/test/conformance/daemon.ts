@@ -221,6 +221,9 @@ export async function startServer(o: StartOptions = {}): Promise<Server> {
   mkdirSync(join(root, "services/dashboard"), { recursive: true });
   // A copy, not a link: the binary refuses a UI directory that resolves outside the temporary directory (DSRV-LOC-002).
   cpSync(join(repo, "services/dashboard/dist-ui"), join(root, "services/dashboard/dist-ui"), { recursive: true });
+  // The checkout's Compose and container files, which the stack copies to its runtime copy before every command (CTRL-STACK-062).
+  for (const f of ["docker-compose.yml", "docker-compose.gpu.yml", "docker-compose.build.yml"]) copyFileSync(join(repo, f), join(root, f));
+  for (const d of ["tts-pocket", "stt-nemotron", "stt-kyutai"]) cpSync(join(repo, "docker", d), join(root, "docker", d), { recursive: true });
 
   // Every location lies below the workspace root, the one directory the Rust binary is told in a test run (DSRV-LOC-004).
   const dataDir = join(root, "data");

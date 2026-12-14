@@ -8,6 +8,8 @@
 
 use crate::docker::{DockerBin, on_path_default, resolve_docker_bin};
 use crate::exec::{Exec, ExecOptions};
+pub use crate::runtime_copy::ComposeFiles;
+use crate::runtime_copy::{BUILD_OVERLAY, write_runtime_copy};
 use crate::util::{js_trim, slice_utf16};
 use cohost_config::pipeline::{Overrides, encode_isolation};
 use serde_json::Value;
@@ -434,8 +436,8 @@ type OnPath = Box<dyn Fn(&str, &BTreeMap<String, String>) -> bool + Send + Sync>
 
 pub struct ComposeBuilderOptions<E, S> {
     pub exec: E,
-    /// Compose's working directory, where `.env` is looked for.
-    pub cwd: PathBuf,
+    /// Where the shipped Compose and container files are, by layout (dashboard-server DSRV-LOC-024).
+    pub files: ComposeFiles,
     /// The data folder, given to Compose as `COHOST_DATA_DIR` (CTRL-STACK-063).
     pub data_dir: PathBuf,
     /// The app's version, given to Compose as `COHOST_VERSION` (CTRL-STACK-063).
@@ -449,14 +451,25 @@ pub struct ComposeBuilderOptions<E, S> {
     pub gpu: Option<GpuState>,
 }
 
+impl<E, S> ComposeBuilderOptions<E, S> {
+    /// The runtime copy every command runs in (CTRL-STACK-062): Compose's working directory, where `.env` is looked for.
+    pub fn runtime_dir(&self) -> PathBuf {
+        self.files.runtime_dir(
+            &std::path::absolute(&self.data_dir).unwrap_or_else(|_| self.data_dir.clone()),
+            &self.version,
+        )
+    }
+}
+
 const ISOLATION_VAR: &str = "COHOST_ISOLATION";
 const KOKORO_VAR: &str = "KOKORO_IMAGE";
 const SPEACHES_VAR: &str = "SPEACHES_IMAGE";
 const DATA_DIR_VAR: &str = "COHOST_DATA_DIR";
 const VERSION_VAR: &str = "COHOST_VERSION";
+const SOURCE_DIR_VAR: &str = "COHOST_SOURCE_DIR";
 
 /// The variables that name a path, listed in `WSLENV` with `/p` so interop translates them for a Windows program (CTRL-RUNTIME-012).
-const PATH_VARS: [&str; 2] = [DATA_DIR_VAR, "COHOST_SOURCE_DIR"];
+const PATH_VARS: [&str; 2] = [DATA_DIR_VAR, SOURCE_DIR_VAR];
 
 /// The environment of a Compose process: `base` without any `COMPOSE_*` variable, with `vars` set over it; for a Windows executable
 /// seen from WSL2 (`*.exe`) `WSLENV` lists every name of `vars` once, keeps its other entries and names no `COMPOSE_*` variable,
@@ -532,12 +545,15 @@ pub struct StartOpts<'a> {
 }
 
 /// The one builder of every Docker Compose command (CTRL-STACK-031): the executable of CTRL-STACK-012, `compose`, `-f
-/// docker-compose.yml`, `-f docker-compose.gpu.yml` where the overlay applies (CTRL-STACK-033), the profile flags of the command's
-/// scope (CTRL-STACK-032), then the command's own arguments; no `--env-file` and no `-p`. Every command is refused while
-/// `<workspace root>/.env` exists (CTRL-STACK-037). A refusal is the `Err` text.
+/// docker-compose.yml`, `-f docker-compose.gpu.yml` where the overlay applies (CTRL-STACK-033), `-f docker-compose.build.yml` in the
+/// checkout layout (CTRL-STACK-064), the profile flags of the command's scope (CTRL-STACK-032), then the command's own arguments; no
+/// `--env-file` and no `-p`. Before each command it writes the runtime copy the command runs in (CTRL-STACK-062), and every command is
+/// refused while `.env` exists there (CTRL-STACK-037). A refusal is the `Err` text.
 // @spec CTRL-STACK-031, CTRL-STACK-032, CTRL-STACK-033, CTRL-STACK-035, CTRL-STACK-037, CTRL-STACK-012, CTRL-STACK-053
+// @spec CTRL-STACK-062, CTRL-STACK-064, CTRL-STACK-001
 pub struct ComposeBuilder<E, S> {
     exec: E,
+    files: ComposeFiles,
     cwd: PathBuf,
     data_dir: PathBuf,
     version: String,
@@ -549,9 +565,11 @@ pub struct ComposeBuilder<E, S> {
 
 impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
     pub fn new(o: ComposeBuilderOptions<E, S>) -> Self {
+        let cwd = o.runtime_dir();
         Self {
             exec: o.exec,
-            cwd: o.cwd,
+            files: o.files,
+            cwd,
             // COHOST_DATA_DIR is an absolute path (CTRL-STACK-063): a relative one is taken from the working directory.
             data_dir: std::path::absolute(&o.data_dir).unwrap_or(o.data_dir),
             version: o.version,
@@ -562,7 +580,26 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         }
     }
 
-    /// The refusal while `<workspace root>/.env` exists (a file of any type, a link included); its contents are never read.
+    /// The runtime copy every command runs in (CTRL-STACK-062).
+    pub fn runtime_dir(&self) -> &std::path::Path {
+        &self.cwd
+    }
+
+    /// Writes the runtime copy, then refuses while `.env` exists in it: what precedes every Compose command.
+    // @spec CTRL-STACK-062, CTRL-STACK-037
+    pub fn prepare(&self) -> Result<(), String> {
+        if let Some(r) = self.dot_env_refusal() {
+            return Err(r);
+        }
+        write_runtime_copy(&self.files, &self.cwd).map_err(|e| {
+            slice_utf16(
+                &format!("the Compose files cannot be copied to the data folder: {e}"),
+                500,
+            )
+        })
+    }
+
+    /// The refusal while `.env` exists in the runtime copy (a file of any type, a link included); its contents are never read.
     // @spec CTRL-STACK-037
     pub fn dot_env_refusal(&self) -> Option<String> {
         let path = self.cwd.join(".env");
@@ -607,6 +644,10 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         if let DockerBin::Found(bin) =
             resolve_docker_bin(stack.docker_bin, &self.env, &self.on_path)
         {
+            // The detection runs in the runtime copy; a copy that cannot be written fails the command that follows.
+            if self.prepare().is_err() {
+                return;
+            }
             let found = detect_gpu(&self.exec, &bin, &self.env, &self.cwd, &*self.on_path).await;
             self.gpu.set(&bin, found);
         }
@@ -633,9 +674,7 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         args: &[A],
         isolation: Option<&[(String, String)]>,
     ) -> Result<ComposeCommand, String> {
-        if let Some(r) = self.dot_env_refusal() {
-            return Err(r);
-        }
+        self.prepare()?;
         let bin = match resolve_docker_bin(stack.docker_bin, &self.env, &self.on_path) {
             DockerBin::Found(b) => b,
             DockerBin::Missing(d) => return Err(d),
@@ -646,21 +685,29 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
         if self.overlay(stack, &bin).await {
             argv.extend(["-f", "docker-compose.gpu.yml"].map(String::from));
         }
+        if self.files.checkout.is_some() {
+            argv.extend(["-f".to_string(), BUILD_OVERLAY.to_string()]);
+        }
         let preset = match isolation {
             Some(o) => encode_isolation(&Overrides::from(o.to_vec())).map_err(|e| e.message)?,
             None => String::new(),
         };
-        let env = compose_env(
-            &bin,
-            &self.env,
-            &[
-                (ISOLATION_VAR, preset),
-                (KOKORO_VAR, stack.images.kokoro.clone()),
-                (SPEACHES_VAR, stack.images.speaches.clone()),
-                (DATA_DIR_VAR, self.data_dir.display().to_string()),
-                (VERSION_VAR, self.version.clone()),
-            ],
-        );
+        let mut vars = vec![
+            (ISOLATION_VAR, preset),
+            (KOKORO_VAR, stack.images.kokoro.clone()),
+            (SPEACHES_VAR, stack.images.speaches.clone()),
+            (DATA_DIR_VAR, self.data_dir.display().to_string()),
+            (VERSION_VAR, self.version.clone()),
+        ];
+        // The development overlay's source, in the checkout layout alone; an installed app passes none (CTRL-STACK-064).
+        if let Some(root) = &self.files.checkout {
+            let root = std::path::absolute(root).unwrap_or_else(|_| root.clone());
+            vars.push((SOURCE_DIR_VAR, root.display().to_string()));
+        }
+        let mut env = compose_env(&bin, &self.env, &vars);
+        if self.files.checkout.is_none() {
+            env.remove(SOURCE_DIR_VAR);
+        }
         for p in profiles {
             argv.extend(["--profile".to_string(), p.to_string()]);
         }
@@ -676,9 +723,7 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
     /// sees and acts on every container of the project whatever the settings now derive; the store's `stack` section, or its
     /// defaults when the store cannot be used.
     pub async fn observe<A: AsRef<str>>(&self, args: &[A]) -> Result<ComposeCommand, String> {
-        if let Some(r) = self.dot_env_refusal() {
-            return Err(r);
-        }
+        self.prepare()?;
         let stack = self.observe_settings().await?;
         self.build(&stack, &COMPOSE_PROFILES, args, None).await
     }

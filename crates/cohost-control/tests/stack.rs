@@ -117,7 +117,7 @@ fn harness(
         runtime: ComposeRuntimeOptions {
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
-                cwd: cwd.path().to_path_buf(),
+                files: common::shipped(cwd.path()),
                 data_dir: cwd.path().to_path_buf().join("data"),
                 version: "0.0.0-test".into(),
                 env: [("BASE".to_string(), "1".to_string())].into(),
@@ -193,7 +193,7 @@ async fn status_runs_a_fixed_argv_with_a_10_second_timeout_and_parses_a_json_arr
             file: "docker".into(),
             args,
             env: base_env(h.cwd.path()),
-            cwd: h.cwd.path().to_path_buf(),
+            cwd: common::runtime_of(&h.cwd.path().join("data")),
             timeout_ms: Some(10_000)
         }]
     );
@@ -612,7 +612,7 @@ async fn stop_all_reports_stopping_and_runs_compose_stop_with_300_seconds() {
             file: "docker".into(),
             args,
             env: base_env(h.cwd.path()),
-            cwd: h.cwd.path().to_path_buf(),
+            cwd: common::runtime_of(&h.cwd.path().join("data")),
             timeout_ms: Some(300_000)
         }]
     );

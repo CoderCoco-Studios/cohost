@@ -190,6 +190,15 @@ fn outside_a_test_run_the_named_checkout_gives_the_checkout_layout_and_a_named_l
     let got = resolve_locations(checkout.clone(), false, temp, &owner).unwrap();
     assert_eq!(got.layout, Layout::Checkout { root: c.clone() });
     assert_eq!(
+        got.layout.compose_files(),
+        cohost_control::compose::ComposeFiles {
+            compose_dir: c.clone(),
+            docker_dir: c.join("docker"),
+            checkout: Some(c.clone()),
+        },
+        "the checkout root holds the Compose files and docker/ the container files"
+    );
+    assert_eq!(
         got.data_dir,
         Path::new("/home/owner/.local/share/cohost"),
         "the per-user data folder, never one under the checkout"
@@ -265,6 +274,11 @@ fn outside_a_test_run_with_no_checkout_the_installed_layout_is_found_from_the_ex
     assert_eq!(got.layout.docker_dir(), resources.join("docker"));
     assert_eq!(got.layout.helper(), bin.join("cohost-desktop-audio"));
     assert_eq!(got.layout.checkout(), None);
+    assert_eq!(
+        got.layout.compose_files(),
+        cohost_control::compose::ComposeFiles::installed(&resources),
+        "the stack is handed the resources' Compose and container files"
+    );
     assert_eq!(got.data_dir, Path::new("/home/owner/.local/share/cohost"));
     // Symbolic links to the executable are followed to where it lies.
     let link_dir = tempfile::tempdir().unwrap();

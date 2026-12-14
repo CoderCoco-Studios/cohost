@@ -39,15 +39,19 @@ for v in $(compgen -e | grep '^COMPOSE_' || true); do unset "$v"; done
 # derive, so runs stay comparable. GPU overlay when nvidia-smi works.
 files=(-f docker-compose.yml)
 if nvidia-smi >/dev/null 2>&1; then files+=(-f docker-compose.gpu.yml); echo "GPU overlay on"; else echo "no GPU: numbers will not be representative"; fi
+# The development overlay builds the application images from this checkout, as the app does in the checkout layout.
+files+=(-f docker-compose.build.yml)
 dc() { docker compose "${files[@]}" --profile ears --profile mouth "$@"; }
 # TTS runs on the Kokoro CPU image, as in the recorded baseline (docs/high-level-design.md), so runs stay comparable. The
 # GPU overlay's CUDA 12.8 build is unconfirmed on the owner's RTX 5080 (#235); pass --kokoro-image <ref> to measure it.
 export KOKORO_IMAGE="$KOKORO" SPEACHES_IMAGE=""
 export COHOST_ISOLATION
-# The user's data folder, as the app finds it (config CFG-DIR-007), and the workspace version: the Compose files need both.
+# The user's data folder, as the app finds it (config CFG-DIR-007), this checkout as the overlay's source and the workspace
+# version: the Compose files need all three.
 case "${XDG_DATA_HOME:-}" in /*) COHOST_DATA_DIR="$XDG_DATA_HOME/cohost" ;; *) COHOST_DATA_DIR="$HOME/.local/share/cohost" ;; esac
+COHOST_SOURCE_DIR=$PWD
 COHOST_VERSION=$(node -p 'require("./package.json").version')
-export COHOST_DATA_DIR COHOST_VERSION
+export COHOST_DATA_DIR COHOST_SOURCE_DIR COHOST_VERSION
 
 # down sees every container of the project only with every profile active, whatever an earlier run started.
 if [ "$DOWN" = 1 ]; then docker compose "${files[@]}" --profile eyes --profile ears --profile mouth --profile discord --profile pocket --profile nemotron --profile kyutai down; exit 0; fi
@@ -68,7 +72,8 @@ trap stop_app EXIT
 json() { node -e 'let s="";process.stdin.on("data",(d)=>{s+=d}).on("end",()=>{let v;try{v=JSON.parse(s)}catch{return}for(const k of process.argv[1].split("."))v=v==null?undefined:v[k];if(v!==undefined)console.log(typeof v==="string"?v:JSON.stringify(v))})' "$1"; }
 # Starts the windowless app over the user's data folder and waits until it answers `GET /health` at the address it prints.
 start_app() {
-  env -u COHOST_ISOLATION -u KOKORO_IMAGE -u SPEACHES_IMAGE target/release/cohost >"$APP_LOG" 2>&1 &
+  # COHOST_APP_ROOT names this checkout, so the app uses the checkout layout (desktop-app DESK-PROC-022).
+  env -u COHOST_ISOLATION -u KOKORO_IMAGE -u SPEACHES_IMAGE COHOST_APP_ROOT="$PWD" target/release/cohost >"$APP_LOG" 2>&1 &
   APP_PID=$!
   for _ in $(seq 1 120); do
     if ! kill -0 "$APP_PID" 2>/dev/null; then

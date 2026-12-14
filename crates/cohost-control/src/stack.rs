@@ -347,7 +347,7 @@ struct Failed {
 impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> StackController<E, S> {
     pub fn new(o: StackControllerOptions<E, S>) -> Self {
         let exec = o.runtime.compose.exec.clone();
-        let cwd = o.runtime.compose.cwd.clone();
+        let cwd = o.runtime.compose.runtime_dir();
         let data_dir = o.runtime.compose.data_dir.clone();
         let manifest = o
             .runtime

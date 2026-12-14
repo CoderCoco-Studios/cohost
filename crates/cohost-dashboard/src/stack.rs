@@ -440,14 +440,17 @@ pub struct StackConfig {
 struct BuilderDocker<E> {
     exec: E,
     builder: ComposeBuilder<E, StoreStackReader>,
-    root: PathBuf,
 }
 
 impl<E: Exec + Clone + Send + Sync + 'static> DockerRun for BuilderDocker<E> {
     async fn run(&self, args: &[String], opts: DockerRunOpts) -> Result<ExecOutput, ExecError> {
+        // Every command runs in the runtime copy (control-plane CTRL-STACK-001); a Compose command writes it first, and a plain Docker
+        // command, which reads no file there, only needs the folder to exist.
+        let cwd = self.builder.runtime_dir().to_path_buf();
+        let _ = std::fs::create_dir_all(&cwd);
         let extra = |env: BTreeMap<String, String>| ExecOptions {
             env,
-            cwd: self.root.clone(),
+            cwd: cwd.clone(),
             timeout_ms: opts.timeout_ms,
             input: opts.input.clone(),
             ..Default::default()
@@ -476,7 +479,7 @@ where
     ComposeRuntimeOptions {
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
-            cwd: ctx.layout.compose_dir(),
+            files: ctx.layout.compose_files(),
             data_dir: ctx.data_dir.clone(),
             version: env!("CARGO_PKG_VERSION").into(),
             env: ctx.env.clone(),
@@ -508,7 +511,7 @@ where
         exec: exec.clone(),
         builder: ComposeBuilder::new(ComposeBuilderOptions {
             exec: exec.clone(),
-            cwd: ctx.layout.compose_dir(),
+            files: ctx.layout.compose_files(),
             data_dir: ctx.data_dir.clone(),
             version: env!("CARGO_PKG_VERSION").into(),
             env: ctx.env.clone(),
@@ -516,7 +519,6 @@ where
             observe: StoreStackReader::over(ctx.read.clone()),
             gpu: None,
         }),
-        root: ctx.layout.compose_dir(),
     };
     let provision = Arc::new(ComposeProvisioner::new(ProvisionerOptions {
         data_dir: ctx.data_dir.clone(),
@@ -555,7 +557,7 @@ where
     // provisioner's listing failure.
     let checker = Arc::new(ComposeBuilder::new(ComposeBuilderOptions {
         exec: exec.clone(),
-        cwd: ctx.layout.compose_dir(),
+        files: ctx.layout.compose_files(),
         data_dir: ctx.data_dir.clone(),
         version: env!("CARGO_PKG_VERSION").into(),
         env: ctx.env.clone(),

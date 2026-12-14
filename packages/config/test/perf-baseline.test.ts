@@ -47,7 +47,7 @@ if [ -n "$out" ]; then cp "${dir}/answers/$name" "$out"; else cat "${dir}/answer
   // The app: prints its address as the app does and runs until it is told to stop, which it records.
   exe(join(dir, "target/release/cohost"), o.app === "exits"
     ? `#!/usr/bin/env bash\n${started}\necho "asked the running app to raise its window"\nexit 0\n`
-    : `#!/usr/bin/env bash\n${started}\nprintf '%s\\n' "\${COHOST_ISOLATION-unset}" >> "${dir}/logs/app-env"\ntrap 'echo stopped >> "${dir}/logs/app-stopped"; exit 0' TERM\necho '{"level":30,"msg":"dashboard online: ${BASE} (full surface), LAN listener (sink) on port 3001"}'\nwhile :; do /bin/sleep 0.05; done\n`);
+    : `#!/usr/bin/env bash\n${started}\nprintf '%s %s\\n' "\${COHOST_ISOLATION-unset}" "\${COHOST_APP_ROOT-none}" >> "${dir}/logs/app-env"\ntrap 'echo stopped >> "${dir}/logs/app-stopped"; exit 0' TERM\necho '{"level":30,"msg":"dashboard online: ${BASE} (full surface), LAN listener (sink) on port 3001"}'\nwhile :; do /bin/sleep 0.05; done\n`);
   const set = (name: string, text: string) => writeFileSync(join(dir, "answers", name), text);
   set("health", "ok");
   set("setup", JSON.stringify({ active: false }));
@@ -94,10 +94,10 @@ test("the script starts the stack with plain compose, starts the app, reads the 
   const out = r.run(["--runs", "1"]);
   assert.equal(out.status, 0, out.err);
   const docker = r.log("docker");
-  assert.equal(docker[0], "compose -f docker-compose.yml --profile ears --profile mouth up -d --build");
-  // The app was started once, with no argument, and without the presets the containers get.
+  assert.equal(docker[0], "compose -f docker-compose.yml -f docker-compose.build.yml --profile ears --profile mouth up -d --build");
+  // The app was started once, with no argument, without the presets the containers get, and with the checkout as its root.
   assert.deepEqual(r.log("app"), ["started"]);
-  assert.deepEqual(r.log("app-env"), ["unset"]);
+  assert.deepEqual(r.log("app-env"), [`unset ${r.dir}`]);
   const curl = r.log("curl");
   const at = (needle: string) => curl.findIndex((l) => l.includes(needle));
   assert.ok(at(`${BASE}/health`) >= 0 && at(`${BASE}/setup`) > at(`${BASE}/health`), curl.join("\n"));

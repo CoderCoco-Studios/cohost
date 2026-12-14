@@ -1,0 +1,107 @@
+# Development overlay: a checkout builds its own images instead of running the published ones. The cohost app adds this
+# file after the others only in the checkout layout (control-plane CTRL-STACK-064), with COHOST_SOURCE_DIR naming the
+# checkout, and passes --build to Launch and Rebuild there, so the images of changed code are rebuilt (CTRL-STACK-002).
+# Each service that runs a published image builds the root Dockerfile with its SERVICE and the app's version, and is
+# tagged cohost-<build>:dev, an image no release names; nothing else of the base file changes, and the project name stays
+# the base file's.
+# @spec DEPLOY-COMPOSE-046
+
+x-source: &source ${COHOST_SOURCE_DIR:?COHOST_SOURCE_DIR is unset; the cohost app sets it in a checkout}
+
+services:
+  models:
+    image: cohost-memory:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: memory, VERSION: "${COHOST_VERSION}" }
+  chat:
+    image: cohost-chat:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: chat, VERSION: "${COHOST_VERSION}" }
+  salience:
+    image: cohost-salience:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: salience, VERSION: "${COHOST_VERSION}" }
+  affect:
+    image: cohost-affect:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: affect, VERSION: "${COHOST_VERSION}" }
+  memory:
+    image: cohost-memory:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: memory, VERSION: "${COHOST_VERSION}" }
+  consolidate:
+    image: cohost-memory:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: memory, VERSION: "${COHOST_VERSION}" }
+  reembed:
+    image: cohost-memory:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: memory, VERSION: "${COHOST_VERSION}" }
+  reflect:
+    image: cohost-memory:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: memory, VERSION: "${COHOST_VERSION}" }
+  cortex:
+    image: cohost-cortex:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: cortex, VERSION: "${COHOST_VERSION}" }
+  voice:
+    image: cohost-voice:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: voice, VERSION: "${COHOST_VERSION}" }
+  tools:
+    image: cohost-tools:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: tools, VERSION: "${COHOST_VERSION}" }
+  avatar:
+    image: cohost-avatar:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: avatar, VERSION: "${COHOST_VERSION}" }
+  eyes:
+    image: cohost-eyes:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: eyes, VERSION: "${COHOST_VERSION}" }
+  ears:
+    image: cohost-ears:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: ears, VERSION: "${COHOST_VERSION}" }
+  mouth:
+    image: cohost-mouth:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: mouth, VERSION: "${COHOST_VERSION}" }
+  connector-discord:
+    image: cohost-connector-discord:dev
+    build:
+      context: *source
+      dockerfile: Dockerfile
+      args: { SERVICE: connector-discord, VERSION: "${COHOST_VERSION}" }

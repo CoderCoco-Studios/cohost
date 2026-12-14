@@ -20,7 +20,7 @@ fn runtime_with(
     let rt = ComposeRuntime::new(ComposeRuntimeOptions {
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
-            cwd: ws.path().to_path_buf(),
+            files: common::shipped(ws.path()),
             data_dir: ws.path().to_path_buf().join("data"),
             version: "0.0.0-test".into(),
             env: env
@@ -630,7 +630,7 @@ async fn data_memory_exists_before_the_reflect_one_shot_runs_and_no_other_action
     let rt = ComposeRuntime::new(ComposeRuntimeOptions {
         compose: ComposeBuilderOptions {
             exec: d.clone(),
-            cwd: ws.path().to_path_buf(),
+            files: common::shipped(ws.path()),
             data_dir: ws.path().to_path_buf().join("data"),
             version: "0.0.0-test".into(),
             env: BTreeMap::new(),
@@ -748,7 +748,7 @@ async fn a_data_logs_that_cannot_be_created_is_a_warning_and_the_command_still_r
     let rt = ComposeRuntime::new(ComposeRuntimeOptions {
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
-            cwd: ws.path().to_path_buf(),
+            files: common::shipped(ws.path()),
             data_dir: ws.path().to_path_buf().join("data"),
             version: "0.0.0-test".into(),
             env: BTreeMap::new(),
@@ -796,7 +796,7 @@ async fn a_windows_docker_exe_names_the_forwarded_variables_once_in_wslenv() {
         let rt = ComposeRuntime::new(ComposeRuntimeOptions {
             compose: ComposeBuilderOptions {
                 exec: exec.clone(),
-                cwd: ws.path().to_path_buf(),
+                files: common::shipped(ws.path()),
                 data_dir: ws.path().to_path_buf().join("data"),
                 version: "0.0.0-test".into(),
                 env: env
@@ -927,7 +927,7 @@ async fn a_cancelled_one_shot_stops_waiting_and_following_its_container() {
     let rt = ComposeRuntime::new(ComposeRuntimeOptions {
         compose: ComposeBuilderOptions {
             exec: exec.clone(),
-            cwd: ws.path().to_path_buf(),
+            files: common::shipped(ws.path()),
             data_dir: ws.path().to_path_buf().join("data"),
             version: "0.0.0-test".into(),
             env: BTreeMap::new(),

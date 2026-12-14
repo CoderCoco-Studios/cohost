@@ -61,14 +61,16 @@ Each reply passes through hearing, deciding, writing and speaking, and the writi
 
 ## Is it safe to open the dashboard to other computers?
 
-Only the sink page (the audio for a second PC's OBS) listens on the network, on `dashboard.lan_port` (3001 by default). The full dashboard listens on your own PC unless you start it with `mise run app --host <address>`. Either listener answers only requests that address it by IP address, `localhost` or a name you list in `dashboard.allowed_hosts`. If you open the full dashboard to the network, the [control token](/start/glossary#control-token) guards it as it always does, and the token travels over plain HTTP, so do it only on a network you trust. To reach the dashboard from another machine, start it with `mise run app --host <address>`, such as `--host 0.0.0.0`; never put a port forward or a proxy in front of the dashboard's port on your own PC, because that makes every machine that reaches it look local to the dashboard. An `ssh -L` tunnel opened from your own machine is fine.
+Only the sink page (the audio for a second PC's OBS) listens on the network, on `dashboard.lan_port` (3001 by default). The full dashboard listens on your own PC unless you start cohost with `--host <address>`. Either listener answers only requests that address it by IP address, `localhost` or a name you list in `dashboard.allowed_hosts`. If you open the full dashboard to the network, the [control token](/start/glossary#control-token) guards it as it always does, and the token travels over plain HTTP, so do it only on a network you trust. To reach the dashboard from another machine, start cohost with `--host <address>` (after `--appimage-extract-and-run`, or `mise run app --host <address>` in a development checkout), such as `--host 0.0.0.0`; never put a port forward or a proxy in front of the dashboard's port on your own PC, because that makes every machine that reaches it look local to the dashboard. An `ssh -L` tunnel opened from your own machine is fine.
 
 ## Where are my files?
 
-- `data/store/cohost.db`: the [settings store](/start/glossary#settings-store), one database file with your settings, personality, avatar expressions and credentials (the credentials encrypted). Git ignores it. Change it on the **Settings** screen, never by hand.
-- `~/.config/cohost/master.key`: the [master key](/start/glossary#master-key) that encrypts those credentials, kept in your home folder, outside the checkout. Never share it; its text is the [recovery key](/start/glossary#recovery-key) you saved when it was made.
-- `data/store/backups/`: the store's automatic backups, the ten newest. They hold credentials only encrypted, so they need the master key.
-- `data/`: everything else the co-host must remember between runs, such as refreshed Twitch tokens (encrypted) and the logs. It is always `data/` in the checkout.
+Everything cohost writes is in one folder of yours, the data folder: `~/.local/share/cohost`, or `cohost` under `XDG_DATA_HOME` when that is set, whether you run the app or a development checkout. Copy it to back cohost up.
+
+- `store/cohost.db` in the data folder: the [settings store](/start/glossary#settings-store), one database file with your settings, personality, avatar expressions and credentials (the credentials encrypted). Change it on the **Settings** screen, never by hand.
+- `~/.config/cohost/master.key`: the [master key](/start/glossary#master-key) that encrypts those credentials, kept in your home folder, outside the data folder. Never share it; its text is the [recovery key](/start/glossary#recovery-key) you saved when it was made.
+- `store/backups/` in the data folder: the store's automatic backups, the ten newest. They hold credentials only encrypted, so they need the master key.
+- The rest of the data folder: everything else the co-host must remember between runs, such as refreshed Twitch tokens (encrypted), the logs and the copy of the [Compose](/start/glossary#docker-compose) files the app runs. [Where cohost keeps its data](/guide/install/real-install#where-cohost-keeps-its-data) lists it.
 
 [Settings, backups and recovery](/guide/operate/settings) covers backups, moving to a new machine and settings files from an older install.
 

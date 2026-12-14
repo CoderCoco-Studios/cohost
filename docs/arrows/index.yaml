@@ -86,7 +86,7 @@ arrows:
     blockedBy: [config, event-bus, control-plane, dashboard/server, dashboard/shell, dashboard/settings, dashboard/body, shared-runtime]
     detail: module-contract.md
     next: "65 specs: 63 [x], 2 [ ], 0 [D]. Open: MOD-TEST-007 and -008, the live-stack tools run, which needs Docker (owner hands-on check, #330)."
-    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design (MOD-TEST-007's test data folder); specs and code follow in the same stack."
+    drift: null
 
 
   config:
@@ -555,8 +555,8 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "242 specs: 232 [x], 10 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006; the installed-app lines still to build (docs/decisions/installed-app.md): DEPLOY-INST-008, DEPLOY-HOST-003, -007 and DEPLOY-README-003. The release workflow and its tasks are built; a real tag is the owner's to push."
-    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DEPLOY-INST, DEPLOY-HOST and DEPLOY-README specs and docs follow in the same stack."
+    next: "242 specs: 236 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The release workflow and its tasks are built; a real tag is the owner's to push."
+    drift: null
 
   docs-site:
     status: MAPPED
@@ -567,8 +567,8 @@ arrows:
     blocks: [deployment]
     blockedBy: [region-hooks, model-backends, ears, avatar, module-contract, event-bus]
     detail: docs-site.md
-    next: "161 specs: 159 [x], 2 [ ], 0 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. Open: DOCS-THEME-017 until the favicon is viewed in a browser. No audit pass has run on it."
-    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; the install pages specs and code follow in the same stack."
+    next: "161 specs: 160 [x], 1 [ ], 0 [D]. The install pages describe the installed app and its data folder (docs/decisions/installed-app.md). Open: DOCS-THEME-017 until the favicon is viewed in a browser. No audit pass has run on it."
+    drift: null
 
   native-core:
     status: MAPPED
@@ -591,8 +591,8 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "409 specs: 405 [x], 2 [ ], 2 [D]. Open includes the installed-app specs (docs/decisions/installed-app.md), implemented by the stack that starts at #535. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
-    drift: "The installed-app decision (docs/decisions/installed-app.md) changed this segment's design; DSRV-LOC, DSRV-HLP specs and code follow in the same stack."
+    next: "409 specs: 405 [x], 2 [ ], 2 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    drift: null
 
   desktop-app:
     status: MAPPED

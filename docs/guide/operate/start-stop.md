@@ -1,6 +1,6 @@
 ---
 title: Starting and stopping
-description: Start the whole co-host with Launch, stop it cleanly, restart one part, switch optional services on, and do the same from a terminal with cohostctl.
+description: Start the whole co-host with Launch, stop it cleanly, restart one part, switch optional services on, and bring the stack up to a newer version of the app.
 track: simple
 verified: a86e930
 ---
@@ -12,22 +12,26 @@ You start, stop and restart the co-host from the app's **Services** screen with 
 ## What you need
 
 - A finished install: [Install for real](../install/real-install.md), or [Try it with no accounts](../install/first-run.md) for [mock mode](../../start/glossary.md#mock-mode).
-- cohost running on your PC with `mise run app`. The app is not part of the stack it controls, so it is the one thing you start by hand.
+- cohost running on your PC: its AppImage, or `mise run app` in a development checkout. The app is not part of the stack it controls, so it is the one thing you start by hand.
 
 ## Start everything
 
-1. Start cohost.
+1. Start cohost: run its AppImage from the folder you keep it in, typing the file's real name (in a development checkout, run `mise run app` instead).
 
    ```bash
-   mise run app
+   ~/Applications/cohost-<version>-x86_64.AppImage --appimage-extract-and-run
    ```
 
 2. Open the **Services** screen in the window that opens, which is already unlocked. With no window, open the unlock link the terminal prints (`Unlock this browser: http://127.0.0.1:3000/unlock?n=...`), or `http://localhost:<dashboard.port>` (3000 by default) in a browser that is already unlocked. A browser that is not unlocked asks for the control token from your password manager in the [Access dialog](dashboard.md#the-access-dialog), or takes a link made in an unlocked one (Access, **Unlock another browser**).
 3. Press **Launch** and confirm.
 
-Launch rebuilds any service whose code changed (a quick no-op when nothing did, several minutes when something did), hands each service its settings from the [settings store](settings.md#where-your-settings-live), starts every [container](../../start/glossary.md#container) of the stack, passes each one its credentials, and waits until they are ready. The **Stack** card shows the phase and a timer while it works. A progress window opens over the dashboard, on whichever screen you are on, with a row per service being built (building, cached or built, its current step and the steps done; a finished image reads `complete`) and a **Build log** you can open: a terminal that shows the build as it runs, in colour, with the steps running now and their progress bars at the bottom. Its **Copy** and **Download .log** buttons take the whole log as text, and **Text view** shows it as plain text, which a screen reader can read. If a build fails, the window names the image and shows its last error lines. The window cannot be closed while Launch runs, and it comes back if you reload the page or open the dashboard in another tab. It has its own **Mute** button (the `m` key works too), and a tool call waiting for your answer shows inside it, so you can still mute the co-host or answer during a long build. When Launch finishes or fails it shows the outcome and gets a **Close** button; afterwards **Last launch: details** on the Stack card opens it again, until the next Launch, Rebuild or Restart all. The same output goes to the dashboard's log, `data/logs/dashboard.log`. While images build, a container left over from the previous run reads as "from the previous run" in the **Infrastructure** rows of the Services table rather than `exited`: Launch recreates it once the builds are done. The very first Launch is the slowest, because images are built and models are downloaded. The `models` job downloads the configured models and stops: after a good Launch its row reads `completed`.
+Launch first gets the stack's images. The installed app pulls cohost's published images of its own version that it does not have yet (the phase reads **Pulling images**; a quick no-op when it has them all), and builds a speech engine image that is built on your machine (`tts-pocket`, `stt-nemotron`, `stt-kyutai`) the first time your settings select that engine. In a development checkout, Launch instead builds cohost's images from the checkout and rebuilds any service whose code changed (a quick no-op when nothing did, several minutes when something did). Then it hands each service its settings from the [settings store](settings.md#where-your-settings-live), starts every [container](../../start/glossary.md#container) of the stack, passes each one its credentials, and waits until they are ready. The **Stack** card shows the phase and a timer while it works. A progress window opens over the dashboard, on whichever screen you are on, with a row per image being pulled or built (pulling or pulled, building, cached or built, its current step and the steps done; a finished image reads `complete`) and a **Build log** you can open: a terminal that shows the build as it runs, in colour, with the steps running now and their progress bars at the bottom. Its **Copy** and **Download .log** buttons take the whole log as text, and **Text view** shows it as plain text, which a screen reader can read. If a build fails, the window names the image and shows its last error lines. The window cannot be closed while Launch runs, and it comes back if you reload the page or open the dashboard in another tab. It has its own **Mute** button (the `m` key works too), and a tool call waiting for your answer shows inside it, so you can still mute the co-host or answer during a long build. When Launch finishes or fails it shows the outcome and gets a **Close** button; afterwards **Last launch: details** on the Stack card opens it again, until the next Launch, Rebuild or Restart all. The same output goes to the dashboard's log, `logs/dashboard.log` in the data folder (`~/.local/share/cohost`). While images are pulled or built, a container left over from the previous run reads as "from the previous run" in the **Infrastructure** rows of the Services table rather than `exited`: Launch recreates it once the images are ready. The very first Launch is the slowest, because the images and the models are downloaded. The `models` job downloads the configured models and stops: after a good Launch its row reads `completed`.
 
-**Launch** shows while the stack is down; while it is up, **Rebuild** rebuilds the images from the current code and brings the stack up again.
+**Launch** shows while the stack is down; while it is up, **Rebuild** gets the images afresh and brings the stack up again. In the installed app it pulls every published image again and rebuilds the speech engine images built on your machine; in a development checkout it rebuilds the images from the checkout's current code.
+
+### A stack of another version
+
+The stack keeps running when the app closes, so after you [update cohost](../install/real-install.md#updating-cohost) its containers can still be of the earlier version. The **Stack** card then says so, for example "The stack runs cohost version 0.1.0; this app is 0.2.0. Launch brings it to 0.2.0.", with a **Launch** button. Launch pulls the app's version and recreates the containers on it. cohost recreates nothing until you press it.
 
 ## Stop everything
 
@@ -48,7 +52,7 @@ The **Start** and **Restart** dialog holds two options that change how a start b
 
 The three brain parts [salience](../../start/glossary.md#salience), [affect](../../start/glossary.md#affect) and [cortex](../../start/glossary.md#cortex) also have **Pause** and **Resume**. Pausing idles one in place without stopping its container.
 
-The [Redis](../../start/glossary.md#redis) and [Postgres](../../start/glossary.md#postgres) rows are read-only unless the dashboard was started with `mise run app --advanced`; acting on them still needs the control token in a browser. The dashboard can never stop itself.
+The [Redis](../../start/glossary.md#redis) and [Postgres](../../start/glossary.md#postgres) rows are read-only unless cohost was started with the `--advanced` flag (after `--appimage-extract-and-run`, or `mise run app --advanced` in a checkout); acting on them still needs the control token in a browser. The dashboard can never stop itself.
 
 ## The desktop audio helper
 
@@ -85,5 +89,5 @@ An interrupted run changes nothing, and running it again resumes where it stoppe
 
 - **Launch** is disabled or the header says `Stack: Docker unavailable`: the dashboard cannot reach Docker. See [Troubleshooting](../troubleshooting.md).
 - The stack buttons are disabled and the card says stack actions are locked: another action is still running. Wait for it.
-- A service stays `degraded` with `waiting for credentials`: nothing has handed it its credentials since it started. Stop cohost and start it again with `mise run app`; it hands them over as it starts.
+- A service stays `degraded` with `waiting for credentials`: nothing has handed it its credentials since it started. Stop cohost and start it again; it hands them over as it starts.
 - A service stays `down` or `crash-looping`: see [Troubleshooting](../troubleshooting.md).

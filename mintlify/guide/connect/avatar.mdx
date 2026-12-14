@@ -34,7 +34,7 @@ A face is optional. A voice with no face is a podcast. A face with no voice is a
 
 3. Restart the `avatar` service from the Services screen, because a setting applies at the service's next start.
 
-4. VTube Studio pops up an **Allow plugin** request. Click **Allow**. cohost saves the token VTube Studio gives it in `data/avatar/vts-token.enc`, encrypted under a key only the `avatar` service is given, so no readable token is kept on disk and you will only be asked once.
+4. VTube Studio pops up an **Allow plugin** request. Click **Allow**. cohost saves the token VTube Studio gives it in `avatar/vts-token.enc` in the data folder (`~/.local/share/cohost`), encrypted under a key only the `avatar` service is given, so no readable token is kept on disk and you will only be asked once.
 
 5. Tell the co-host what your model's expressions are called. In the emotion map (see [Editing the emotion map](#editing-the-emotion-map)), under `vtube-studio`, set each emotion to the name of the hotkey that triggers it in VTube Studio (Settings, Hotkey Settings). Leave an emotion out to skip it. The emotions are `neutral`, `happy`, `laugh`, `surprised`, `smug`, `sad`, `angry`, `confused` and `think`. You can also name hotkeys for gestures, such as `wave`, under `gestures`.
 

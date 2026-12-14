@@ -3,23 +3,23 @@ title: "Troubleshooting"
 description: "Symptoms, causes and fixes for the problems you are most likely to meet, grouped by the step you were on."
 ---
 
-Find the step you were on, then the symptom. Each entry gives the likely cause and what to do. When a service misbehaves, start on the **Services** screen of the [dashboard](/guide/operate/dashboard) (read it with [Service health](/guide/operate/health)): each row's **Why** says in a sentence what is wrong. The images for every service build and start, so a service that will not run almost always has a setting or an outside dependency to fix, and its row or its log says which.
+Find the step you were on, then the symptom. Each entry gives the likely cause and what to do. When a service misbehaves, start on the **Services** screen of the [dashboard](/guide/operate/dashboard) (read it with [Service health](/guide/operate/health)): each row's **Why** says in a sentence what is wrong. The image of every service starts, so a service that will not run almost always has a setting or an outside dependency to fix, and its row or its log says which.
 
 ### Where the logs are
 
 Each line in the terminal and in a [container](/start/glossary#container) log reads `14:03:22.517 ERROR cortex: message`: the time, the level, the program and the message. A message of several lines, such as the list of problems in settings that fail their checks, prints as indented lines below it, and details such as an error's stack print indented underneath.
 
-Every program also writes its full log to `data/logs/<program>.log` in the checkout: `dashboard.log`, `chat.log`, `cortex.log`, `consolidate.log` and so on. Each line there is one JSON entry with every detail, including the exact time. A file that grows past 10 MiB is moved aside as `<program>.1.log` (then `.2.log`, `.3.log`) and the oldest beyond three is deleted; the `logging` settings (the Logging section of the Settings screen) change the level, the terminal format and those limits (see [Configuration](/advanced/reference/config#logging)). The `tools` service writes no file: its log is its container's ([Reading a container's log](/advanced/dev-setup#reading-a-container’s-log)).
+Every program also writes its full log to `logs/<program>.log` in your data folder, `~/.local/share/cohost` (`cohost` under `XDG_DATA_HOME` when that is set): `dashboard.log`, `chat.log`, `cortex.log`, `consolidate.log` and so on. Each line there is one JSON entry with every detail, including the exact time. A file that grows past 10 MiB is moved aside as `<program>.1.log` (then `.2.log`, `.3.log`) and the oldest beyond three is deleted; the `logging` settings (the Logging section of the Settings screen) change the level, the terminal format and those limits (see [Configuration](/advanced/reference/config#logging)). The `tools` service writes no file: its log is its container's ([Reading a container's log](/advanced/dev-setup#reading-a-container’s-log)).
 
-### `data/logs` or its files belong to root
+### The `logs` folder or its files belong to root
 
-- **Cause:** the containers run as root, so the log files they write are root's (mode 0644: you can read them, and only root can delete them). The app creates `data/logs` as you before it starts any container; a `docker compose up` run by hand on a checkout with no `data/logs` lets Docker create the folder as root, and programs you then run on your PC cannot write their log there. They warn once in the terminal and carry on without a file.
-- **Fix:** `sudo chown -R "$USER" data/logs` gives the folder back to you. To remove container-written files, use `sudo rm data/logs/<file>`.
+- **Cause:** the containers run as root, so the log files they write are root's (mode 0644: you can read them, and only root can delete them). The app creates `logs` in the data folder as you before it starts any container; a Compose `up` run by hand with no `logs` folder there lets Docker create the folder as root, and programs you then run on your PC cannot write their log there. They warn once in the terminal and carry on without a file.
+- **Fix:** `sudo chown -R "$USER" ~/.local/share/cohost/logs` gives the folder back to you. To remove container-written files, use `sudo rm ~/.local/share/cohost/logs/<file>`. With `XDG_DATA_HOME` set, the folder is `$XDG_DATA_HOME/cohost/logs`.
 
 ### Removing chat text from the logs
 
 - **Cause:** the logs hold what passes through the co-host: chat messages, what it heard and what it said. A viewer's forget request removes their notes and memories, not log lines.
-- **Fix:** delete the files under `data/logs/` (with `sudo` for the ones containers wrote). Rotation also deletes old files on its own as new ones fill.
+- **Fix:** delete the files under `logs/` in the data folder (with `sudo` for the ones containers wrote). Rotation also deletes old files on its own as new ones fill.
 
 ## Installing and starting the dashboard
 
@@ -27,8 +27,8 @@ Every program also writes its full log to `data/logs/<program>.log` in the check
 
 The full message continues `(...): looked for cohost-bus.linux-x64-gnu.node for platform ... at <path>.` and names the build that makes it.
 
-- **Cause:** the [bus](/start/glossary#bus) client has a small compiled part, and it has not been built on this machine (or this machine is not 64-bit Linux, the only kind it supports). The installer builds it, and `mise run app` builds it again when it is missing, so this message means a program was started some other way, or the build failed.
-- **Fix:** run `scripts/install.sh` again and read the error its build prints. The build uses the Rust and Zig that mise installs from `mise.toml`; if `mise install` reports a problem, fix that first. See [What you need](/guide/install/prerequisites).
+- **Cause:** the [bus](/start/glossary#bus) client has a small compiled part, and it has not been built on this machine (or this machine is not 64-bit Linux, the only kind it supports). This happens only in a development checkout: the installer builds it, and `mise run app` builds it again when it is missing, so this message means a program of the checkout was started some other way, or the build failed.
+- **Fix:** in the checkout, run `scripts/install.sh` again and read the error its build prints. The build uses the Rust and Zig that mise installs from `mise.toml`; if `mise install` reports a problem, fix that first. See [What you need](/guide/install/prerequisites).
 
 ### The dashboard will not start, mentioning `CONTROL_TOKEN`
 
@@ -43,7 +43,7 @@ The page shows **Config recovery** instead of the usual screens, and the termina
 
 - **Cause:** the settings store cannot be used, so every other program would refuse to start; the dashboard starts in recovery mode to let you fix it instead of exiting. Launch, Rebuild and every service start or restart are refused until it is fixed. The cause is one of four:
   - `damaged store`: the store file fails its integrity check.
-  - `newer store`: the store was made by a newer cohost build than this checkout.
+  - `newer store`: the store was made by a newer cohost build than this one.
   - `missing key`: the [master key](/start/glossary#master-key) file is missing, is not the key the store was encrypted with, or can be read by other users.
   - `invalid settings`: stored settings fail this build's checks, for example after an update changed a setting's rules.
 - **Fix:** open the page at the address in the log (the usual one, or `http://localhost:3000` when the `dashboard` settings themselves fail). For a damaged store, restore one of the listed backups or import an export; the damaged file is kept aside as `cohost.db.damaged-<stamp>`. For a newer store, update cohost to the build that made it. For a missing key, enter your [recovery key](/start/glossary#recovery-key) (in the cohost window, or a browser on the same PC), or as a last resort discard the stored credentials and enter them again. For invalid settings, each failing setting has its own row: type a value and press **Set**, or press **Reset to default**; **Reset all failing keys** resets every one it can. If the stack is still running from before, **Stop the stack** stops it. When nothing is left to fix, the page says the dashboard is starting and reloads into the normal screens; there is nothing to restart.
@@ -62,7 +62,7 @@ The page shows **Config recovery** instead of the usual screens, and the termina
 ### The unlock link says it is not valid
 
 - **Cause:** each unlock link works once and only for 10 minutes, and a restart of the dashboard ends the links it printed before. The link was already opened, is older than 10 minutes, or came from an earlier start.
-- **Fix:** make a new link in the cohost window or any unlocked browser (Access, **Unlock another browser**) and open it. With no window and no unlocked browser, restart cohost (`mise run app`): it prints a new link in its terminal.
+- **Fix:** make a new link in the cohost window or any unlocked browser (Access, **Unlock another browser**) and open it. With no window and no unlocked browser, restart cohost: it prints a new link in its terminal.
 
 ### I forgot the control token
 
@@ -76,18 +76,18 @@ The page shows **Config recovery** instead of the usual screens, and the termina
 
 ### My settings are not being read
 
-- **Cause:** the co-host reads the settings store, `store/cohost.db`, from your data folder: `~/.local/share/cohost` (or `cohost` under `XDG_DATA_HOME` when that is set), whether the app is installed or run from a checkout. A store in some other folder is ignored, and no environment variable or file overrides a setting. The example files under `config/` are only the seed of a new store: editing them changes nothing in a store that exists.
+- **Cause:** the co-host reads the settings store, `store/cohost.db`, from your data folder: `~/.local/share/cohost` (or `cohost` under `XDG_DATA_HOME` when that is set), whether the app is installed or run from a checkout. A store in some other folder is ignored, and no environment variable or file overrides a setting. A service never opens the store: before it starts, cohost writes the unit's projection, `projections/<unit>/settings.json` in the data folder, and the service reads its settings from there, from the folder its `--config-dir` argument names. The example settings the app carries are only the seed of a new store: nothing changes them in a store that exists.
 - **Fix:** change settings on the **Settings** screen, which shows each stored value marked `saved`. The data folder is always that per-user folder. A changed setting applies when the service that reads it next starts.
 
 ### A program on my PC cannot reach the voice service
 
-- **Cause:** a program on your PC finds the voice service at `http://127.0.0.1:8700`, and the stack publishes that port only on your own PC; the containers reach it at `http://voice:8700` on the [Compose](/start/glossary#docker-compose) network. Both addresses are internal wiring, not settings.
+- **Cause:** a program on your PC finds the voice service at `VOICE_URL`, which defaults to the loopback address `http://127.0.0.1:8700`, and the stack publishes that port only on your own PC; the containers reach it at `http://voice:8700` on the [Compose](/start/glossary#docker-compose) network. Both addresses are internal wiring, not settings.
 - **Fix:** check the voice service is `up` on the Services screen, and start or restart it if it is not.
 
 ### Services say `waiting for credentials` after a reboot
 
 - **Cause:** Docker restarted the containers, but a container gets its credentials only from the control plane, into memory that a restart empties. Until then each service reports `waiting for credentials` and shows as unhealthy.
-- **Fix:** start cohost with `mise run app`, which hands every waiting service its credentials when it starts and whenever one waits. See [after a reboot](/guide/operate/settings#after-a-reboot).
+- **Fix:** start cohost, which hands every waiting service its credentials when it starts and whenever one waits. See [after a reboot](/guide/operate/settings#after-a-reboot).
 
 ### The master key is lost
 
@@ -105,8 +105,20 @@ The dashboard starts in recovery mode with the cause `missing key`, naming the k
 
 ### Launch takes forever the first time
 
-- **Cause:** the first Launch builds every service image and downloads the models, several gigabytes in all.
-- **Fix:** wait. The **Stack** card shows the phase and a timer. Later Launches reuse what was built.
+- **Cause:** the first Launch downloads every service image (in a development checkout, builds them) and the models, several gigabytes in all.
+- **Fix:** wait. The **Stack** card shows the phase (**Pulling images** while it downloads them) and a timer. Later Launches reuse what they have.
+
+### Launch fails while it reads Pulling images
+
+- **Cause:** the installed app downloads cohost's images of its own version (`ghcr.io/codercoco-studios/cohost-<service>:<version>`) before it starts the stack, and a download failed, usually the network. The **Stack** card shows what Docker said.
+- **Fix:** check your connection and disk space, then press **Launch** again. The images it already has are kept.
+
+### Every Docker action refuses, naming a `.env` file
+
+The **Stack** card says `<path> exists: cohost reads no .env and Compose would apply it; delete it`.
+
+- **Cause:** a file named `.env` sits in the runtime copy, the folder the app runs [Docker Compose](/start/glossary#docker-compose) from: `runtime/<version>/.env` in the data folder (`runtime/checkout/.env` for a development checkout). Compose would apply it to every command, so cohost runs none while it is there. cohost reads no setting from a `.env` file.
+- **Fix:** delete the file the message names, then press **Launch** again. Every setting is on the **Settings** screen.
 
 ### A model did not download
 
@@ -123,7 +135,7 @@ The dashboard starts in recovery mode with the cause `missing key`, naming the k
 ### A service is `stale`, `down` or `crash-looping`
 
 - **Cause:** it stopped, crashed, or cannot start. `crash-looping` means it restarted three times in a minute.
-- **Fix:** read the row's **Why**, then the service's log (`data/logs/<service>.log`, or its container's: [Reading a container's log](/advanced/dev-setup#reading-a-container’s-log)). Common finds are a missing account setting, a model server that is not running, or the native addon error above. See [Service health](/guide/operate/health) for what each state means.
+- **Fix:** read the row's **Why**, then the service's log (`logs/<service>.log` in the data folder, or its container's: [Reading a container's log](/advanced/dev-setup#reading-a-container’s-log)). Common finds are a missing account setting, a model server that is not running, or the native addon error above. See [Service health](/guide/operate/health) for what each state means.
 
 ### Everything is `unknown`
 

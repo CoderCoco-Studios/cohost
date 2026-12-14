@@ -13,17 +13,17 @@ Every setting, the co-host's personality, its emotion map and every credential (
 
 - A finished install: [Install for real](../install/real-install.md) or [Try it with no accounts](../install/first-run.md). The first start of cohost creates the settings store and the master key, and its setup screen sets the control token.
 - A password manager, for the two things setup shows you: the recovery key and the control token.
-- cohost running (`mise run app`). The recovery key and the master key's rotation are shown only in the cohost window, on the PC cohost runs on.
+- cohost running (its AppImage, or `mise run app` in a development checkout). The recovery key and the master key's rotation are shown only in the cohost window, on the PC cohost runs on.
 
 ## Where your settings live
 
-The settings store is one database file, `data/store/cohost.db` in the cohost folder. Backups go beside it in `data/store/backups/`.
+The settings store is one database file, `store/cohost.db` in cohost's data folder, `~/.local/share/cohost` (`cohost` under `XDG_DATA_HOME` when that is set). Backups go beside it in `store/backups/`. The data folder is the same whether you run the app or a development checkout, and it is what you copy to back cohost up as a whole, with cohost stopped; [Where cohost keeps its data](../install/real-install.md#where-cohost-keeps-its-data) lists what else it holds.
 
-Credentials are stored encrypted (AES-256-GCM) under a **master key**, a small file kept outside the cohost folder: `~/.config/cohost/master.key`. Only you can read it (mode 0600). Because the key is outside the folder, a copy of the folder, of `data/` or of a backup carries no usable credential.
+Credentials are stored encrypted (AES-256-GCM) under a **master key**, a small file kept outside the data folder: `~/.config/cohost/master.key`. Only you can read it (mode 0600). Because the key is outside the data folder, a copy of the data folder or of a backup carries no usable credential: keep the recovery key with it.
 
-Your services never open the store. Before each start cohost hands every service a copy of the settings it reads, and after the start it hands over that service's credentials in memory only; nothing writes a credential to a file or an environment variable. cohost reads no setting from a `.env` file or the environment: even the choices about the stack itself (the [GPU](../../start/glossary.md#gpu) overlay, the speech server images, the Docker program) are the **Stack** section of the store, and where the dashboard listens is the `--host` flag of `mise run app`.
+Your services never open the store. Before each start cohost hands every service a copy of the settings it reads, and after the start it hands over that service's credentials in memory only; nothing writes a credential to a file or an environment variable. cohost reads no setting from a `.env` file or the environment: even the choices about the stack itself (the [GPU](../../start/glossary.md#gpu) overlay, the speech server images, the Docker program) are the **Stack** section of the store, and where the dashboard listens is the app's `--host` flag.
 
-The committed files `config/config.example.yaml`, `config/personality.example.md` and `config/expressions.example.yaml` are the starting values of a new store, and the example file documents every setting. Editing them changes nothing in a store that already exists.
+The example settings, personality and emotion map the app carries (in the repository, `config/config.example.yaml`, `config/personality.example.md` and `config/expressions.example.yaml`) are the starting values of a new store, and the example settings file documents every setting. They change nothing in a store that already exists.
 
 ## Changing a setting
 
@@ -82,13 +82,13 @@ A script or `curl` sends the token as `Authorization: Bearer <token>`. You never
 
 ## After a reboot
 
-Credentials live only in memory inside the running [containers](../../start/glossary.md#container), so a reboot clears them. [Docker](../../start/glossary.md#docker) restarts the containers by itself, but they wait, showing `waiting for credentials` and unhealthy on the Services screen, until the app hands their credentials over again: start cohost with `mise run app`, which delivers them as it starts and again whenever a service waits.
+Credentials live only in memory inside the running [containers](../../start/glossary.md#container), so a reboot clears them. [Docker](../../start/glossary.md#docker) restarts the containers by itself, but they wait, showing `waiting for credentials` and unhealthy on the Services screen, until the app hands their credentials over again: start cohost, which delivers them as it starts and again whenever a service waits.
 
 ## Backups and restore
 
 cohost backs the store up by itself at the dashboard's first start of each day (UTC) and before every import, restore or upgrade of the store's layout. To take one now, press **Back up now** on the **Store** page's **Backups** card.
 
-Backups are `data/store/backups/cohost-<yyyymmddThhmmssZ>.db`; the ten newest are kept. A backup holds credentials only encrypted, so it is useful only with the master key it was made under (or a rotated key file kept beside the current one). Keep your recovery key saved, and a backup is enough to get everything back.
+Backups are `store/backups/cohost-<yyyymmddThhmmssZ>.db` in the data folder; the ten newest are kept. A backup holds credentials only encrypted, so it is useful only with the master key it was made under (or a rotated key file kept beside the current one). Keep your recovery key saved, and a backup is enough to get everything back.
 
 To go back to a backup, press **Restore** beside it on that card. The restore checks the file first and refuses one that is damaged, from another build or under a key it does not have. It takes a backup of the current store before it replaces it. Settings apply at each service's next start. When the dashboard is in [recovery mode](#recovery-mode) with a damaged store, its screen lists the backups with a **Restore** button each.
 
@@ -110,7 +110,7 @@ The simple way is an export with credentials:
 
 The new PC keeps the control token its setup showed.
 
-The other way moves the store itself. Before you first start cohost on the new PC, put the master key file in the same place there (`~/.config/cohost/master.key`, mode 0600), so its first start does not make a new one. Install cohost, start it and finish setup, copy a backup from the old PC's `data/store/backups/` to the same folder on the new PC, and restore it from the **Backups** card. The store then holds the old settings, credentials and control token.
+The other way moves the store itself. Before you first start cohost on the new PC, put the master key file in the same place there (`~/.config/cohost/master.key`, mode 0600), so its first start does not make a new one. Install cohost, start it and finish setup, copy a backup from the old PC's `store/backups/` in the data folder to the same folder on the new PC, and restore it from the **Backups** card. The store then holds the old settings, credentials and control token.
 
 ## Recovery mode
 
@@ -131,7 +131,7 @@ For the first three causes, the unlock link and unlocked browsers do not work, b
 
 - The **Store** page's **Check** card reports no problem.
 - The dashboard opens to its usual screens, not **Config recovery**, and **Settings** shows your values marked `saved`.
-- After a reboot and `mise run app`, every service on the Services screen comes back `up`.
+- After a reboot and a start of cohost, every service on the Services screen comes back `up`.
 
 ## If it didn't
 

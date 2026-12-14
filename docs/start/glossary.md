@@ -153,7 +153,7 @@ The cohost dashboard is the web page where you watch and control the co-host: a 
 
 ### Docker {#docker}
 
-The program that runs [containers](#container). You install it once; cohost's installer can do it for you on Ubuntu and Debian.
+The program that runs [containers](#container). You install it once, before cohost; see [what you need](../guide/install/prerequisites.md).
 
 ### Docker Compose {#docker-compose}
 
@@ -193,7 +193,7 @@ Large language model: the kind of AI that writes text. The co-host's replies com
 
 ### master key {#master-key}
 
-The key that encrypts the credentials in the [settings store](#settings-store). It is a small file in your home folder (`~/.config/cohost/master.key`), outside the cohost checkout, so a copy of the checkout or a backup of the store carries no key. Its text is the [recovery key](#recovery-key). See [Settings, backups and recovery](../guide/operate/settings.md#the-recovery-key).
+The key that encrypts the credentials in the [settings store](#settings-store). It is a small file in your home folder (`~/.config/cohost/master.key`), outside cohost's data folder, so a copy of the data folder or a backup of the store carries no key. Its text is the [recovery key](#recovery-key). See [Settings, backups and recovery](../guide/operate/settings.md#the-recovery-key).
 
 ### MCP {#mcp}
 
@@ -253,7 +253,7 @@ How much an [event](#event) deserves a reaction. The `salience` [brain region](#
 
 ### settings store {#settings-store}
 
-The one database file, `data/store/cohost.db` in the checkout, that holds every cohost setting, the personality, the avatar's expression map and every credential (the credentials encrypted with the [master key](#master-key)). You change it on the [dashboard](#dashboard)'s Settings screen, never by editing a file. See [Settings, backups and recovery](../guide/operate/settings.md).
+The one database file, `store/cohost.db` in cohost's data folder (`~/.local/share/cohost`), that holds every cohost setting, the personality, the avatar's expression map and every credential (the credentials encrypted with the [master key](#master-key)). You change it on the [dashboard](#dashboard)'s Settings screen, never by editing a file. See [Settings, backups and recovery](../guide/operate/settings.md).
 
 ### sink {#sink}
 

@@ -287,11 +287,43 @@ dir = "{{config_root}}"
 run = 'node scripts/app-bundle-check.mjs "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"'
 
 # ------------------------------------------------------------------------------------------ release
-# The release's steps (.github/workflows/release.yml runs them in order for a `v*` tag, and as a dry run on a pull request that changes
-# what a release builds from). Each is one step of scripts/release.mjs; see that file for what it reads and writes.
+# The release's steps (.github/workflows/release.yml, started by hand, runs the cutting steps and then the build steps in order, and the
+# build steps as a dry run on a pull request that changes what a release builds from). Each is one step of scripts/release.mjs; see that
+# file for what it reads and writes.
+
+[tasks."release:plan"]
+description = "Write the changelog since the last v* tag to build/release/ and the next version's tag to GITHUB_OUTPUT (git-cliff)"
+# @spec DEPLOY-REL-013
+depends = ["install"]
+dir = "{{config_root}}"
+run = "node scripts/release.mjs plan"
+
+[tasks."release:notes"]
+description = "Write build/release/notes.md: the summary, or a placeholder, over the folded changelog"
+# @spec DEPLOY-REL-016
+dir = "{{config_root}}"
+run = "node scripts/release.mjs notes"
+
+[tasks."release:bump"]
+description = "Write COHOST_RELEASE_TAG's version to every file that states the workspace version"
+# @spec DEPLOY-REL-017
+dir = "{{config_root}}"
+run = "node scripts/release.mjs bump"
+
+[tasks."release:tag"]
+description = "Commit the version bump as the release App's bot, push it to main, then create and push the tag"
+# @spec DEPLOY-REL-018
+dir = "{{config_root}}"
+run = "node scripts/release.mjs tag"
+
+[tasks."release:replay"]
+description = "Replace the notes of COHOST_RELEASE_REPLAY_TAG's GitHub Release with build/release/notes.md"
+# @spec DEPLOY-REL-020
+dir = "{{config_root}}"
+run = "node scripts/release.mjs replay"
 
 [tasks."release:version"]
-description = "Fail unless GITHUB_REF_NAME is v followed by package.json's version"
+description = "Fail unless COHOST_RELEASE_TAG is v followed by package.json's version"
 # @spec DEPLOY-REL-002
 dir = "{{config_root}}"
 run = "node scripts/release.mjs version"

@@ -207,7 +207,7 @@ test("the installer installs system-wide only Docker, the NVIDIA container toolk
 // @spec DEPLOY-TOOL-005
 test("mise.toml defines every task of the command surface, one dev:<service> per service but the dashboard", () => {
   const names = new Set(miseTasks().keys());
-  for (const n of ["install", "install:fetch", "install:prod", "build:native", "build:helper", "build:ts", "build:ui", "build", "stage:runtime", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "app", "dashboard:ui", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "app:bundle", "app:bundle:check", "release:version", "release:images", "release:check-pull", "release:compose", "release:prune", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
+  for (const n of ["install", "install:fetch", "install:prod", "build:native", "build:helper", "build:ts", "build:ui", "build", "stage:runtime", "typecheck", "lint:ts", "lint:rust", "lint", "test:rust", "test", "test:only", "test:file", "test:launch", "test:live", "test:conformance", "test:rust-example", "dev", "app", "dashboard:ui", "bus:pub", "bus:tail", "bus:bench", "bench:config", "bench:store", "bench:dashboard", "perf:baseline", "perf:connector", "stub:llm", "stub:tts", "hooks:schemas", "docs:build", "docs:dev", "docs:preview", "clean", "smoke", "app:bundle", "app:bundle:check", "release:plan", "release:notes", "release:bump", "release:tag", "release:replay", "release:version", "release:images", "release:check-pull", "release:compose", "release:prune", "lid-check", "cla", "doctor", "doctor:docker", "doctor:gpu", "doctor:fetch", "doctor:libatomic", "doctor:glibc"]) {
     assert.ok(names.has(n), `task ${n}`);
   }
   for (const s of devServices) assert.ok(names.has(`dev:${s}`), `dev:${s}`);
@@ -360,7 +360,7 @@ test("docs:build declares the docs, the docs check, the examples and the README 
 test("the task dependencies are exactly the specified graph", () => {
   const want: Record<string, string[]> = {
     "build:ts": ["build:native", "install"], "build:ui": ["build:ts"], typecheck: ["build:native", "install"], "dashboard:ui": ["build:ts"],
-    "stub:llm": ["install"], "stub:tts": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
+    "stub:llm": ["install"], "stub:tts": ["install"], "release:plan": ["install"], "docs:build": ["install"], "docs:dev": ["install"], "docs:preview": ["install"],
     build: ["build:native", "build:helper", "build:ts", "build:ui"], "build:helper": [], "stage:runtime": ["build:ts"], "install:prod": [], "install:fetch": [], "lint:ts": ["typecheck"], lint: ["lint:rust", "lint:ts"], test: ["build", "test:rust"],
     "test:launch": ["doctor:docker"], "test:live": ["build", "doctor:docker"], "test:conformance": ["build"],
     "bus:pub": ["build:native", "build:ts"], "bus:tail": ["build:native", "build:ts"], "bus:bench": ["build:native", "build:ts"], "bench:config": ["build:native", "build:ts"], "bench:store": ["build:native", "build:ts"], "bench:dashboard": ["build:native", "build:ts", "build:ui"], "perf:connector": ["build:native", "build:ts"],

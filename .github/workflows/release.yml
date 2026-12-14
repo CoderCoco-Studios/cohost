@@ -1,15 +1,40 @@
 name: release
 
-# @spec DEPLOY-REL-001, DEPLOY-REL-005, DEPLOY-REL-008, DEPLOY-REL-009, DEPLOY-REL-010, DEPLOY-REL-011, DEPLOY-CI-012
-# A release (deployment "Release"): a pushed `v*` tag publishes the application images to GHCR with the workflow's own token, checks that
-# each pulls with no credential, writes the installed Compose file pinned by digest, builds and checks the AppImage over it and attaches it
-# to a GitHub Release for the tag. The steps run in order in one job, so a failed build, push or pull publishes no AppImage. A dry run of
-# the same steps, started by hand or by a pull request that changes what a release builds from, pushes nothing, logs in nowhere, writes the
-# Compose file with placeholder digests and keeps the checked AppImage as the run's artifact. Every step is an action or runs one mise task.
+# @spec DEPLOY-REL-001, DEPLOY-REL-005, DEPLOY-REL-008, DEPLOY-REL-009, DEPLOY-REL-010, DEPLOY-REL-011, DEPLOY-REL-012, DEPLOY-REL-015
+# @spec DEPLOY-REL-019, DEPLOY-REL-020, DEPLOY-REL-021, DEPLOY-CI-012
+# A release (deployment "Release"), started by hand on main. The `cut` job decides the version from the commits since the last v* tag
+# (git-cliff under cliff.toml), writes the notes with an AI summary over the changelog, commits the version and pushes the tag with the
+# release App's token, which main's ruleset lets through; the `release` job then publishes the application images to GHCR with the
+# workflow's own token, checks that each pulls with no credential, writes the installed Compose file pinned by digest, builds and checks
+# the AppImage over it and attaches it to a draft GitHub Release for the tag that carries the notes. The build steps run in order in one
+# job, so a failed build, push or pull publishes no AppImage. A dry run of the build steps, started by hand with `dry_run` or by a pull
+# request that changes what a release builds from, pushes nothing, logs in nowhere, writes the Compose file with placeholder digests and
+# keeps the checked AppImage as the run's artifact. `replay` with `tag` rewrites the notes of an existing release and nothing else.
+# Every step is an action or runs one mise task.
 on:
-  push:
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      bump:
+        description: "The version bump: auto reads it from the commits (feat: minor, breaking: major, else patch)"
+        type: choice
+        options: [auto, major, minor, patch]
+        default: auto
+      from:
+        description: "A ref to start the notes from, instead of the last v* tag"
+        type: string
+        required: false
+      dry_run:
+        description: "Build everything a release builds and publish nothing"
+        type: boolean
+        default: false
+      replay:
+        description: "Rewrite the notes of the existing release of `tag` and do nothing else"
+        type: boolean
+        default: false
+      tag:
+        description: "The existing tag whose notes replay rewrites"
+        type: string
+        required: false
   pull_request:
     paths:
       - Dockerfile
@@ -22,6 +47,7 @@ on:
       - pnpm-lock.yaml
       - Cargo.lock
       - rust-toolchain.toml
+      - cliff.toml
       - scripts/release.mjs
       - scripts/app-bundle-*
       - scripts/fetch-mise.sh
@@ -31,18 +57,83 @@ permissions:
 
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name != 'push' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  cut:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.dry_run && !inputs.replay
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+    steps:
+      - id: app-token
+        uses: actions/create-github-app-token@v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      # No credential stays in the checkout: the summary step can read and write any file of it.
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          version: 2026.11.14
+      - id: plan
+        env:
+          COHOST_RELEASE_BUMP: ${{ inputs.bump }}
+          COHOST_RELEASE_FROM: ${{ inputs.from }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: mise run release:plan
+      # The summary may fail (no secret, no quota): release:notes then writes a placeholder above the changelog.
+      - uses: anthropics/claude-code-action@v1.0.298
+        continue-on-error: true
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: --allowedTools "Read,Write" --max-turns 50
+          prompt: |
+            Read the git-cliff changelog at build/release/changelog.md and its JSON context at build/release/changelog.json.
+            Write a short "what's new" summary of this cohost release as plain Markdown to build/release/summary.md, grounded strictly in
+            the commits they list: never invent a feature, fix or detail that no commit shows. Group related commits into user-facing
+            bullet points instead of repeating commit subjects. Skip internal-only changes (chores, CI, build, tests, style, refactors with
+            no visible effect, spec and design documents) unless nothing else is there. Start with one short sentence, then bullet points
+            under headings such as "Features" and "Fixes" as the commits warrant. No preamble, no sign-off, no emoji. If the changelog
+            lists no commits, say so in one sentence.
+      - run: mise run release:notes
+      - env:
+          COHOST_RELEASE_TAG: ${{ steps.plan.outputs.tag }}
+        run: mise run release:bump
+      - env:
+          COHOST_RELEASE_TAG: ${{ steps.plan.outputs.tag }}
+          COHOST_RELEASE_APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          COHOST_RELEASE_TOKEN: ${{ steps.app-token.outputs.token }}
+        run: mise run release:tag
+      - uses: actions/upload-artifact@v7.0.2
+        with:
+          name: release-notes
+          path: build/release/notes.md
+          if-no-files-found: error
+
   release:
-    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: cut
     runs-on: ubuntu-latest
     timeout-minutes: 180
     permissions:
       contents: write
       packages: write
+    env:
+      COHOST_RELEASE_TAG: ${{ needs.cut.outputs.tag }}
     steps:
       - uses: actions/checkout@v7.0.1
+        with:
+          ref: refs/tags/${{ needs.cut.outputs.tag }}
       - uses: jdx/mise-action@v5.3.0
         with:
           version: 2026.11.14
@@ -83,14 +174,21 @@ jobs:
       - run: mise run app:bundle:check
       - if: steps.image.outputs.cache-hit != 'true'
         run: mise run app:image:save
+      - uses: actions/download-artifact@v8.0.2
+        with:
+          name: release-notes
+          path: build/release
       - uses: softprops/action-gh-release@v3.0.6
         with:
-          tag_name: ${{ github.ref_name }}
+          tag_name: ${{ needs.cut.outputs.tag }}
+          name: ${{ needs.cut.outputs.tag }}
+          body_path: build/release/notes.md
+          draft: true
           files: build/app/cohost-*-x86_64.AppImage
           fail_on_unmatched_files: true
 
   dry-run:
-    if: github.event_name != 'push'
+    if: github.event_name == 'pull_request' || (github.event_name == 'workflow_dispatch' && inputs.dry_run)
     runs-on: ubuntu-latest
     timeout-minutes: 180
     env:
@@ -135,3 +233,47 @@ jobs:
           name: cohost-appimage-dryrun
           path: build/app/cohost-*-x86_64.AppImage
           if-no-files-found: error
+
+  replay:
+    if: github.event_name == 'workflow_dispatch' && inputs.replay && !inputs.dry_run
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      id-token: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          version: 2026.11.14
+      - env:
+          COHOST_RELEASE_REPLAY: "true"
+          COHOST_RELEASE_REPLAY_TAG: ${{ inputs.tag }}
+          COHOST_RELEASE_FROM: ${{ inputs.from }}
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPO: ${{ github.repository }}
+        run: mise run release:plan
+      # The summary may fail (no secret, no quota): release:notes then writes a placeholder above the changelog.
+      - uses: anthropics/claude-code-action@v1.0.298
+        continue-on-error: true
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          claude_args: --allowedTools "Read,Write" --max-turns 50
+          prompt: |
+            Read the git-cliff changelog at build/release/changelog.md and its JSON context at build/release/changelog.json.
+            Write a short "what's new" summary of this cohost release as plain Markdown to build/release/summary.md, grounded strictly in
+            the commits they list: never invent a feature, fix or detail that no commit shows. Group related commits into user-facing
+            bullet points instead of repeating commit subjects. Skip internal-only changes (chores, CI, build, tests, style, refactors with
+            no visible effect, spec and design documents) unless nothing else is there. Start with one short sentence, then bullet points
+            under headings such as "Features" and "Fixes" as the commits warrant. No preamble, no sign-off, no emoji. If the changelog
+            lists no commits, say so in one sentence.
+      - run: mise run release:notes
+      - env:
+          COHOST_RELEASE_REPLAY_TAG: ${{ inputs.tag }}
+          GITHUB_TOKEN: ${{ github.token }}
+        run: mise run release:replay

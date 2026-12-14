@@ -1,8 +1,17 @@
 #!/usr/bin/env node
-// The release's steps (deployment "Release"; DEPLOY-REL-002 to DEPLOY-REL-007), each a `mise run release:<step>` task that the release
+// The release's steps (deployment "Release"; DEPLOY-REL-002 to DEPLOY-REL-020), each a `mise run release:<step>` task that the release
 // workflow runs in order and a developer can run the same way. Run from the repository root.
 //
-//   version      fails unless GITHUB_REF_NAME is `v` followed by the root package.json's version
+// Cutting (the workflow's `cut` and `replay` jobs):
+//   plan         resolves the changelog range, writes build/release/changelog.md and changelog.json with git-cliff under cliff.toml, and
+//                writes the release's tag (git-cliff's next version, or COHOST_RELEASE_REPLAY_TAG) to GITHUB_OUTPUT
+//   notes        writes build/release/notes.md: the summary in build/release/summary.md, or a placeholder, over the folded changelog
+//   bump         writes the version of COHOST_RELEASE_TAG to every file that states the workspace version
+//   tag          commits the bump as the release App's bot and pushes it to main, then creates and pushes the tag, unless origin has it
+//   replay       replaces the body of COHOST_RELEASE_REPLAY_TAG's GitHub Release with build/release/notes.md
+//
+// Building (the `release` and `dry-run` jobs):
+//   version      fails unless COHOST_RELEASE_TAG is `v` followed by the root package.json's version
 //   images       builds one linux/amd64 image per application build of docker-compose.yml, tagged
 //                ghcr.io/codercoco-studios/cohost-<build>:<version>, pushes each unless COHOST_RELEASE_PUSH is 0, and writes
 //                build/release/digests.json (placeholder digests when nothing is pushed)
@@ -11,11 +20,12 @@
 //   compose      writes build/release/docker-compose.yml with every application image pinned by version and digest
 //
 // The engines built under docker/ (tts-pocket, stt-nemotron, stt-kyutai) are not application builds and are never built or pushed here.
-// Usage: node scripts/release.mjs <version | images | check-pull | compose | prune>
+// Usage: node scripts/release.mjs <plan | notes | bump | tag | replay | version | images | check-pull | compose | prune>
 import { spawnSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 const REGISTRY = "ghcr.io/codercoco-studios";
 const DIGESTS = "build/release/digests.json";
@@ -47,9 +57,9 @@ const docker = (args, env = process.env) => spawnSync("docker", args, { stdio: [
 
 // @spec DEPLOY-REL-002
 function checkVersion() {
-  const tag = process.env.GITHUB_REF_NAME ?? "";
+  const tag = process.env.COHOST_RELEASE_TAG ?? "";
   const want = `v${version()}`;
-  if (tag !== want) fail(`the tag ${tag || "(none: GITHUB_REF_NAME is unset)"} is not ${want}, the version package.json states`);
+  if (tag !== want) fail(`the tag ${tag || "(none: COHOST_RELEASE_TAG is unset)"} is not ${want}, the version package.json states`);
   console.log(`release: tag ${tag} matches package.json`);
 }
 
@@ -135,7 +145,165 @@ function compose() {
   console.log(`release: wrote ${COMPOSE_OUT}`);
 }
 
-const steps = { version: checkVersion, images, "check-pull": checkPull, compose, prune };
+
+// ------------------------------------------------------------------------------------------------------------------------- cutting
+
+const CHANGELOG = "build/release/changelog.md";
+const CONTEXT = "build/release/changelog.json";
+const SUMMARY = "build/release/summary.md";
+const NOTES = "build/release/notes.md";
+const GIT_CLIFF = join(dirname(fileURLToPath(import.meta.url)), "../node_modules/.bin/git-cliff");
+const TAG = /^v(\d+\.\d+\.\d+)$/;
+
+/** Runs a command, returning its trimmed stdout, or undefined when it fails and `failure` is not given; with `failure`, fails naming it. */
+const sh = (cmd, args, failure) => {
+  const r = spawnSync(cmd, args, { encoding: "utf8", stdio: ["ignore", "pipe", "inherit"] });
+  if (r.status !== 0) return failure ? fail(`${failure} (${cmd} ${args.join(" ")}: ${r.error?.message ?? `status ${r.status}`})`) : undefined;
+  return r.stdout.trim();
+};
+const commitOf = (ref) => sh("git", ["rev-parse", "--verify", "--quiet", `${ref}^{commit}`], `${ref} does not resolve to a commit`);
+const releaseTag = () => {
+  const tag = process.env.COHOST_RELEASE_TAG ?? "";
+  if (!TAG.test(tag)) fail(`COHOST_RELEASE_TAG ${JSON.stringify(tag)} is not v followed by an exact x.y.z`);
+  return tag;
+};
+
+// @spec DEPLOY-REL-013
+function plan() {
+  const replay = process.env.COHOST_RELEASE_REPLAY_TAG ?? "";
+  if (process.env.COHOST_RELEASE_REPLAY === "true" && !replay) fail("replay is set but no tag is given: replay rewrites the notes of an existing tag");
+  const bump = process.env.COHOST_RELEASE_BUMP ?? "";
+  // git-cliff's range parser takes commits, not symbolic refs, so both ends are resolved here.
+  const to = commitOf(replay || "main");
+  const described = spawnSync("git", ["describe", "--tags", "--abbrev=0", "--match", "v*", `${to}^`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  const fromRef = process.env.COHOST_RELEASE_FROM || (described.status === 0 ? described.stdout.trim() : "");
+  // `A..B` excludes A, so with no earlier tag the range is `to` alone: everything reachable from it, the first commit included.
+  const range = fromRef ? `${commitOf(fromRef)}..${to}` : to;
+  const cliff = (...extra) => sh(GIT_CLIFF, ["--config", "cliff.toml", range, ...extra], `git-cliff failed over ${range}`);
+  mkdirSync("build/release", { recursive: true });
+  writeFileSync(CHANGELOG, `${cliff()}\n`);
+  writeFileSync(CONTEXT, `${cliff("--context")}\n`);
+  let tag = replay;
+  if (!replay) {
+    if (bump && !["auto", "major", "minor", "patch"].includes(bump)) fail(`COHOST_RELEASE_BUMP ${JSON.stringify(bump)} is not auto, major, minor or patch`);
+    tag = cliff(...(bump && bump !== "auto" ? ["--bump", bump] : []), "--bumped-version").split("\n").at(-1) ?? "";
+  }
+  if (!TAG.test(tag)) fail(`the release's tag ${JSON.stringify(tag)} is not v followed by an exact x.y.z`);
+  if (process.env.GITHUB_OUTPUT) appendFileSync(process.env.GITHUB_OUTPUT, `tag=${tag}\n`);
+  console.log(`release: ${tag} over ${fromRef ? `${fromRef}..` : "the whole history to "}${replay || "main"}; wrote ${CHANGELOG} and ${CONTEXT}`);
+}
+
+// @spec DEPLOY-REL-016
+function notes() {
+  const summary = existsSync(SUMMARY) ? readFileSync(SUMMARY, "utf8").trim() : "";
+  if (!summary) console.error("release: no summary, so the notes carry a placeholder above the changelog");
+  let changelog;
+  try {
+    changelog = readFileSync(CHANGELOG, "utf8").replace(/^\s*\n/, "").trimEnd();
+  } catch (e) {
+    fail(`${CHANGELOG} cannot be read: ${e.message}; run release:plan first`);
+  }
+  const body = [summary || "_AI summary unavailable._", "", "<details>", "<summary>Full changelog</summary>", "", changelog, "</details>", ""];
+  writeFileSync(NOTES, body.join("\n"));
+  console.log(`release: wrote ${NOTES}`);
+}
+
+/** The files that state the workspace version, each with a function that returns its text at version `v`. */
+function versionFiles(v) {
+  const json = (text) => text.replace(/^( {2}"version": )"[^"]*"/m, `$1"${v}"`);
+  const section = (name) => (text) =>
+    text.replace(new RegExp(`(^\\[${name.replace(/\./g, "\\.")}\\]\\n(?:(?!\\[).*\\n)*?version = )"[^"]*"`, "m"), `$1"${v}"`);
+  // A lockfile package with no `source` is one of the workspace's own crates.
+  const lock = (text) =>
+    text.split(/(?=^\[\[package\]\]$)/m).map((block) => (/^source = /m.test(block) ? block : block.replace(/^(version = )"[^"]*"/m, `$1"${v}"`))).join("");
+  const workspaces = ["packages", "services"].flatMap((d) =>
+    existsSync(d) ? readdirSync(d).map((p) => join(d, p, "package.json")).filter((f) => existsSync(f)) : []);
+  const examples = existsSync("examples/Cargo.toml")
+    ? [...(/^members = \[([^\]]*)\]/m.exec(readFileSync("examples/Cargo.toml", "utf8"))?.[1] ?? "").matchAll(/"([^"]+)"/g)].map((m) => join("examples", m[1], "Cargo.toml"))
+    : [];
+  return [
+    ["package.json", json], ...workspaces.map((f) => [f, json]),
+    ["Cargo.toml", section("workspace.package")], ...examples.map((f) => [f, section("package")]),
+    ["Cargo.lock", lock], ["examples/Cargo.lock", lock],
+  ].filter(([f]) => existsSync(f));
+}
+
+// @spec DEPLOY-REL-017
+function bump() {
+  const v = TAG.exec(releaseTag())[1];
+  const changed = [];
+  for (const [file, set] of versionFiles(v)) {
+    const before = readFileSync(file, "utf8");
+    const after = set(before);
+    if (after !== before) {
+      writeFileSync(file, after);
+      changed.push(file);
+    }
+  }
+  console.log(changed.length ? `release: set ${v} in ${changed.join(", ")}` : `release: every file already states ${v}`);
+}
+
+const api = async (path, init = {}) => {
+  const token = process.env.COHOST_RELEASE_TOKEN || process.env.GITHUB_TOKEN;
+  const res = await fetch(`${process.env.GITHUB_API_URL || "https://api.github.com"}${path}`, {
+    ...init,
+    headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", ...(token ? { authorization: `Bearer ${token}` } : {}), ...init.headers },
+  });
+  if (!res.ok) fail(`GitHub API ${init.method ?? "GET"} ${path} answered ${res.status}`);
+  return res.json();
+};
+
+// @spec DEPLOY-REL-018
+async function tag() {
+  const name = releaseTag();
+  const token = process.env.COHOST_RELEASE_TOKEN ?? "";
+  // The token goes to each push on its command line, never into .git/config, where the summary step's tools could read it.
+  const auth = token ? ["-c", `http.https://github.com/.extraheader=AUTHORIZATION: basic ${Buffer.from(`x-access-token:${token}`).toString("base64")}`] : [];
+  // Only the version files are committed: the summary step could have written to any other file of the checkout.
+  sh("git", ["add", "--", ...versionFiles(TAG.exec(name)[1]).map(([f]) => f)], "staging the version files failed");
+  const dirty = spawnSync("git", ["diff", "--cached", "--quiet"]).status !== 0;
+  const tagged = spawnSync("git", [...auth, "ls-remote", "--exit-code", "--tags", "origin", `refs/tags/${name}`], { stdio: "ignore" }).status === 0;
+  if (!dirty && tagged) return console.log(`release: nothing to commit and origin already has ${name}`);
+  const slug = process.env.COHOST_RELEASE_APP_SLUG ?? "";
+  if (!slug) fail("COHOST_RELEASE_APP_SLUG is unset: the release commit and tag are made as the release App's bot");
+  const { id } = await api(`/users/${encodeURIComponent(`${slug}[bot]`)}`);
+  const who = ["-c", `user.name=${slug}[bot]`, "-c", `user.email=${id}+${slug}[bot]@users.noreply.github.com`];
+  if (dirty) {
+    sh("git", [...who, "commit", "--quiet", "-m", `chore(release): ${name}`], "committing the version bump failed");
+    sh("git", [...auth, "push", "origin", "HEAD:refs/heads/main"], "pushing the version bump to main failed");
+    console.log(`release: pushed chore(release): ${name} to main`);
+  } else {
+    console.log("release: every file already states the version; no commit");
+  }
+  if (tagged) return console.log(`release: origin already has ${name}`);
+  sh("git", [...who, "tag", "--annotate", name, "-m", name], `creating the tag ${name} failed`);
+  sh("git", [...auth, "push", "origin", `refs/tags/${name}`], `pushing the tag ${name} failed`);
+  console.log(`release: pushed the tag ${name}`);
+}
+
+// @spec DEPLOY-REL-020
+async function replay() {
+  const name = process.env.COHOST_RELEASE_REPLAY_TAG ?? "";
+  const repo = process.env.GITHUB_REPOSITORY ?? "";
+  if (!name || !repo) fail("COHOST_RELEASE_REPLAY_TAG and GITHUB_REPOSITORY must both be set");
+  let body;
+  try {
+    body = readFileSync(NOTES, "utf8");
+  } catch (e) {
+    fail(`${NOTES} cannot be read: ${e.message}; run release:notes first`);
+  }
+  // A draft has no public tag URL, so the release is found in the list, which holds drafts too.
+  let release;
+  for (let page = 1; !release; page++) {
+    const list = await api(`/repos/${repo}/releases?per_page=100&page=${page}`);
+    if (list.length === 0) fail(`no GitHub Release has the tag ${name}; replay only rewrites an existing release's notes`);
+    release = list.find((r) => r.tag_name === name);
+  }
+  await api(`/repos/${repo}/releases/${release.id}`, { method: "PATCH", body: JSON.stringify({ body }), headers: { "content-type": "application/json" } });
+  console.log(`release: replaced the notes of ${name}`);
+}
+
+const steps = { plan, notes, bump, tag, replay, version: checkVersion, images, "check-pull": checkPull, compose, prune };
 const step = steps[process.argv[2] ?? ""];
 if (!step || process.argv.length > 3) fail(`usage: release.mjs <${Object.keys(steps).join(" | ")}>`);
-step();
+await step();

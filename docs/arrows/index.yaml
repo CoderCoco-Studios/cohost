@@ -555,7 +555,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "252 specs: 246 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The hand-started release workflow and its tasks are built; a real release run is the owner's to start."
+    next: "260 specs: 245 [x], 15 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006, and the edge builds (DEPLOY-EDGE-001 to -008, DEPLOY-REL-017), designed and not yet built. The hand-started release workflow and its tasks are built; a real release run is the owner's to start."
     drift: null
 
   docs-site:
@@ -603,7 +603,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "91 specs: 87 [x], 3 [ ], 1 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented: `app:bundle` and `app:bundle:check` build and check the installed AppImage. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007). The window's content security policy comes from the dashboard server's header (DESK-WV-003, DASH-SRV-HTTP-025). Deferred: DESK-BLD-008, build output under build/."
+    next: "95 specs: 87 [x], 7 [ ], 1 [D]. The edge-build task `app:edge` (DESK-BLD-026 to -029) is designed and not yet built. The installed-app specs (docs/decisions/installed-app.md) are implemented: `app:bundle` and `app:bundle:check` build and check the installed AppImage. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007). The window's content security policy comes from the dashboard server's header (DESK-WV-003, DASH-SRV-HTTP-025). Deferred: DESK-BLD-008, build output under build/."
     drift: null
 
   settings-store:

@@ -6,7 +6,7 @@ license = "AGPL-3.0-only"
 description = "The napi wrapper that exposes cohost-store to Node (native-core, CORE-LAY-001)"
 
 [dependencies]
-cohost-store = { version = "0.1.0", path = "../cohost-store" }
+cohost-store = { path = "../cohost-store" }
 libc = "0.2"
 napi = { version = "3.16.2", features = ["napi9"] }
 napi-derive = "3.7.1"

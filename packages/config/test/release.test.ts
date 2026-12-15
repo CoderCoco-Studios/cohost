@@ -516,11 +516,48 @@ test("release:bump writes the version to every line DEPLOY-REPO-009 holds to the
   const again = bump("v9.8.7");
   assert.equal(again.status, 0);
   assert.match(again.stdout, /every file already states 9\.8\.7/);
-  for (const tag of ["9.8.7", "v9.8", "v9.8.7-rc.1", ""]) {
+  for (const tag of ["9.8.7", "v9.8", "v9.8.7-rc.1", "v9.8.7-edge.0", "v9.8.7-edge.01", "v9.8.7-edge.", "v9.8-edge.1", ""]) {
     const bad = bump(tag);
     assert.equal(bad.status, 1, tag);
-    assert.match(bad.stderr, /is not v followed by an exact x\.y\.z/);
+    assert.match(bad.stderr, /is neither v followed by an exact x\.y\.z nor such a tag followed by -edge\.<n>/);
   }
+});
+
+// @spec DEPLOY-REL-017, DEPLOY-EDGE-002
+test("release:bump writes an edge version to the same lines, and the building steps take it as the version", () => {
+  const dir = versionTree();
+  const r = spawnSync(process.execPath, [SCRIPT, "bump"], { cwd: dir, encoding: "utf8", env: { ...process.env, COHOST_RELEASE_TAG: "v9.8.7-edge.42" } });
+  assert.equal(r.status, 0, r.stderr);
+  assert.equal((JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { version: string }).version, "9.8.7-edge.42");
+  assert.match(readFileSync(join(dir, "Cargo.toml"), "utf8"), /^\[workspace\.package\]\n(?:(?!\[).*\n)*?version = "9\.8\.7-edge\.42"$/m);
+  cpSync(join(repoRoot, "docker-compose.yml"), join(dir, "docker-compose.yml"));
+  const images = run(dir, "images");
+  assert.equal(images.status, 0, images.stderr);
+  assert.ok(images.calls.every((c) => c.args.includes("VERSION=9.8.7-edge.42") && c.args[c.args.indexOf("--tag") + 1]!.endsWith(":9.8.7-edge.42")));
+  assert.equal(run(dir, "compose").status, 0);
+  assert.match(readFileSync(join(dir, "build/release/docker-compose.yml"), "utf8"), /ghcr\.io\/codercoco-studios\/cohost-chat:9\.8\.7-edge\.42@sha256:/);
+});
+
+// @spec DEPLOY-EDGE-007
+test("an edge version is never released: release:version refuses it, release:plan never takes its tag as the last release and git-cliff ignores it", () => {
+  const dir = workdir();
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { version: string };
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ ...pkg, version: "9.8.7-edge.3" }));
+  const r = run(dir, "version", { COHOST_RELEASE_TAG: "v9.8.7-edge.3" });
+  assert.equal(r.status, 1);
+  assert.match(r.stderr, /names an edge version, which is never released/);
+  assert.match(readRepo("cliff.toml"), /^ignore_tags = "-edge\\\\\."$/m);
+  const { dir: cut } = repo(["feat: one"]);
+  git(cut, "tag", "v0.1.0");
+  git(cut, "commit", "--quiet", "--allow-empty", "-m", "fix: two");
+  git(cut, "tag", "v0.1.1-edge.7");
+  git(cut, "tag", "edge");
+  git(cut, "commit", "--quiet", "--allow-empty", "-m", "fix: three");
+  const p = plan(cut);
+  assert.equal(p.status, 0, p.stderr);
+  assert.equal(p.tag, "v0.1.1", "bumped from v0.1.0, the last release");
+  assert.match(p.changelog, /Two/, "the commits under an edge tag belong to the next release");
+  assert.match(p.changelog, /Three/);
 });
 
 /** Runs a release step asynchronously (so a stand-in GitHub API in this process can answer it). */
@@ -624,4 +661,60 @@ test("release:replay replaces the body of the tag's release, drafts included, an
   } finally {
     api.close();
   }
+});
+
+// @spec DEPLOY-EDGE-006
+test("edge:publish replaces the edge prerelease and its tag with one at the built commit carrying the AppImage under its stable name", async () => {
+  const dir = workdir();
+  const pkg = JSON.parse(readFileSync(join(dir, "package.json"), "utf8")) as { version: string };
+  writeFileSync(join(dir, "package.json"), JSON.stringify({ ...pkg, version: "0.2.0-edge.9" }));
+  mkdirSync(join(dir, "build/app"), { recursive: true });
+  writeFileSync(join(dir, "build/app/cohost-0.2.0-edge.9-x86_64.AppImage"), "appimage bytes");
+  let exists = true;
+  const api = await fakeApi((method, url) => {
+    if (method === "GET" && url === "/repos/o/r/releases/tags/edge") return exists ? [200, { id: 31 }] : [404, {}];
+    if (method === "DELETE" && url === "/repos/o/r/releases/31") return [204, ""];
+    if (method === "DELETE" && url === "/repos/o/r/git/refs/tags/edge") return exists ? [204, ""] : [422, {}];
+    if (method === "POST" && url === "/repos/o/r/releases") return [201, { id: 32, upload_url: `${api.url}/upload/32/assets{?name,label}` }];
+    if (method === "POST" && url === "/upload/32/assets?name=cohost-edge-x86_64.AppImage") return [201, { id: 77 }];
+    return [500, {}];
+  });
+  try {
+    const env = { GITHUB_REPOSITORY: "o/r", GITHUB_SHA: "abc123", GITHUB_TOKEN: "gh-token", COHOST_RELEASE_TOKEN: "", GITHUB_API_URL: api.url };
+    const r = await runAsync(dir, "edge-publish", env);
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual(api.calls.map((c) => `${c.method} ${c.url}`), ["GET /repos/o/r/releases/tags/edge", "DELETE /repos/o/r/releases/31", "DELETE /repos/o/r/git/refs/tags/edge", "POST /repos/o/r/releases", "POST /upload/32/assets?name=cohost-edge-x86_64.AppImage"]);
+    assert.ok(api.calls.every((c) => c.auth === "Bearer gh-token"));
+    const created = JSON.parse(api.calls[3]!.body) as Record<string, unknown>;
+    assert.deepEqual({ ...created, body: undefined }, { tag_name: "edge", target_commitish: "abc123", name: "Edge build 0.2.0-edge.9", prerelease: true, make_latest: "false", body: undefined });
+    assert.match(created.body as string, /0\.2\.0-edge\.9/);
+    assert.match(created.body as string, /abc123/);
+    assert.equal(api.calls[4]!.body, "appimage bytes");
+
+    // With no edge release yet, nothing is deleted.
+    exists = false;
+    api.calls.length = 0;
+    const first = await runAsync(dir, "edge-publish", env);
+    assert.equal(first.status, 0, first.stderr);
+    assert.deepEqual(api.calls.map((c) => c.method), ["GET", "DELETE", "POST", "POST"]);
+
+    // A failed request fails the step, naming it and its status.
+    api.calls.length = 0;
+    const broken = await runAsync(dir, "edge-publish", { ...env, GITHUB_REPOSITORY: "o/broken" });
+    assert.equal(broken.status, 1);
+    assert.match(broken.stderr, /GitHub API GET \/repos\/o\/broken\/releases\/tags\/edge answered 500/);
+
+    // No AppImage: fail before anything is deleted.
+    rmSync(join(dir, "build/app"), { recursive: true });
+    api.calls.length = 0;
+    const missing = await runAsync(dir, "edge-publish", env);
+    assert.equal(missing.status, 1);
+    assert.match(missing.stderr, /build\/app\/cohost-0\.2\.0-edge\.9-x86_64\.AppImage does not exist/);
+    assert.deepEqual(api.calls, []);
+  } finally {
+    api.close();
+  }
+  const t = task("edge:publish");
+  assert.deepEqual(t.run, ["node scripts/release.mjs edge-publish"]);
+  assert.equal(t.dir, repoRoot.replace(/\/$/, ""));
 });

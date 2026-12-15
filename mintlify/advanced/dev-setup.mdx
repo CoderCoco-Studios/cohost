@@ -31,6 +31,8 @@ Linux x64 is the only native target: the bus addon is built for `linux-x64-gnu`,
 
 In a checkout, `mise run app` runs the same app as the installed AppImage over the checkout's files: the dashboard UI, the docs, the seed of a new store, the Compose files and the desktop audio helper all come from the checkout. Its Launch and Rebuild build cohost's service images from the working tree under local `:dev` names, through the development overlay `docker-compose.build.yml`, where the installed app pulls the published images. The data folder is the same per-user folder as the installed app's.
 
+To try what was just merged without building anything, run `mise run app:edge`. On every merge to `main`, CI builds an edge build: the installed app and its images, exactly as a release builds them, at a prerelease version such as `0.1.1-edge.42`, published as the GitHub prerelease tagged `edge`. The task downloads that AppImage to `build/edge/` when a newer one is published and runs it as an installed app, so Launch pulls the edge build's images instead of building them. It uses the same data folder as the installed app: a Launch from either brings the stack to its own version.
+
 ## The workspace
 
 cohost is a pnpm workspace (`pnpm-workspace.yaml` lists `packages/*` and `services/*`) beside a Cargo workspace (`crates/*`). Every command is a task in the root `mise.toml`, run as `mise run <task>`; the [Commands](/advanced/reference/commands) page lists them all. Adding or removing a dependency is the one exception: run `pnpm add` or `pnpm remove` for a workspace package, and `cargo add` or `cargo remove` for a crate.

@@ -1,0 +1,81 @@
+name: edge
+
+# @spec DEPLOY-EDGE-001, DEPLOY-EDGE-002, DEPLOY-EDGE-003, DEPLOY-EDGE-004, DEPLOY-EDGE-005, DEPLOY-EDGE-008, DEPLOY-CI-012
+# An edge build (deployment "Edge builds") of every push to main: the installed app and its images as a release builds them, at the
+# prerelease version <next>-edge.<run number>, where <next> is the version the next release would take. The version is written to the
+# checkout and never committed; the images are pushed to GHCR under it, the installed Compose file pins them by digest, and the checked
+# AppImage replaces the one GitHub prerelease tagged `edge`, which `mise run app:edge` downloads and runs. No v* tag, no commit, no notes
+# and no latest release. A release's own bump commit is skipped: the release publishes it. Runs queue: a running build is never
+# cancelled, and only the newest waiting one is kept. Every step is an action or runs one mise task.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edge
+  cancel-in-progress: false
+
+jobs:
+  edge:
+    if: github.ref == 'refs/heads/main' && !startsWith(github.event.head_commit.message, 'chore(release):')
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    permissions:
+      contents: write
+      packages: write
+    steps:
+      - uses: actions/checkout@v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+      - uses: jdx/mise-action@v5.3.0
+        with:
+          version: 2026.11.14
+      - id: plan
+        run: mise run release:plan
+      - env:
+          COHOST_RELEASE_TAG: ${{ steps.plan.outputs.tag }}-edge.${{ github.run_number }}
+        run: mise run release:bump
+      - uses: docker/setup-buildx-action@v4.4.1
+      - uses: docker/login-action@v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - run: mise run release:images
+      - run: mise run release:check-pull
+      - run: mise run release:compose
+      # The images' build cache and local images go first: the AppImage build needs the disk.
+      - run: mise run release:prune
+      # The AppImage's build image and cargo caches, and the host's cargo cache for the UI build's native addons, as the release keeps them.
+      - id: image
+        uses: actions/cache@v6.1.0
+        with:
+          path: build/app/image.tar.gz
+          key: app-image-${{ hashFiles('docker/app-build/Dockerfile') }}
+      - run: mise run app:image:load
+      - uses: actions/cache@v6.1.0
+        with:
+          path: build/app/cache
+          key: app-cargo-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'docker/app-build/Dockerfile') }}
+          restore-keys: app-cargo-
+      - uses: actions/cache@v6.1.0
+        with:
+          path: |
+            ~/.local/share/mise/cargo/registry/index
+            ~/.local/share/mise/cargo/registry/cache
+            ~/.local/share/mise/cargo/git/db
+            target
+          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock', 'mise.lock') }}
+          restore-keys: cargo-${{ runner.os }}-
+      - run: COHOST_BUNDLE_COMPOSE=build/release/docker-compose.yml mise run app:bundle
+      - run: mise run app:bundle:check
+      - if: steps.image.outputs.cache-hit != 'true'
+        run: mise run app:image:save
+      - env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: mise run edge:publish

@@ -19,8 +19,13 @@
 //   prune        removes the build cache and every local image, freeing the runner's disk for the AppImage build
 //   compose      writes build/release/docker-compose.yml with every application image pinned by version and digest
 //
+// Publishing an edge build (the edge workflow; deployment "Edge builds", DEPLOY-EDGE-006): the workflow bumps the checkout to the edge version
+// `<next>-edge.<n>` (never committed) and runs the building steps above, then:
+//   edge-publish replaces the GitHub prerelease tagged `edge` with one at GITHUB_SHA carrying build/app/cohost-<version>-x86_64.AppImage
+//                as cohost-edge-x86_64.AppImage
+//
 // The engines built under docker/ (tts-pocket, stt-nemotron, stt-kyutai) are not application builds and are never built or pushed here.
-// Usage: node scripts/release.mjs <plan | notes | bump | tag | replay | version | images | check-pull | compose | prune>
+// Usage: node scripts/release.mjs <plan | notes | bump | tag | replay | version | images | check-pull | compose | prune | edge-publish>
 import { spawnSync } from "node:child_process";
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -39,10 +44,13 @@ const fail = (message) => {
   process.exit(1);
 };
 
-/** The version cohost is released at: the root package.json's (DEPLOY-REPO-009 holds every other version equal to it). */
+/**
+ * The version cohost is built at: the root package.json's (DEPLOY-REPO-009 holds every other version equal to it), an exact x.y.z, or an
+ * edge version x.y.z-edge.<n> in an edge build's checkout (DEPLOY-EDGE-002).
+ */
 const version = () => {
   const v = JSON.parse(readFileSync("package.json", "utf8")).version;
-  if (typeof v !== "string" || !/^\d+\.\d+\.\d+$/.test(v)) fail(`package.json's version ${JSON.stringify(v)} is not an exact x.y.z`);
+  if (typeof v !== "string" || !/^\d+\.\d+\.\d+(?:-edge\.[1-9]\d*)?$/.test(v)) fail(`package.json's version ${JSON.stringify(v)} is not an exact x.y.z or an edge version x.y.z-edge.<n>`);
   return v;
 };
 
@@ -60,6 +68,8 @@ function checkVersion() {
   const tag = process.env.COHOST_RELEASE_TAG ?? "";
   const want = `v${version()}`;
   if (tag !== want) fail(`the tag ${tag || "(none: COHOST_RELEASE_TAG is unset)"} is not ${want}, the version package.json states`);
+  // @spec DEPLOY-EDGE-007
+  if (!TAG.test(tag)) fail(`the tag ${tag} names an edge version, which is never released`);
   console.log(`release: tag ${tag} matches package.json`);
 }
 
@@ -154,6 +164,8 @@ const SUMMARY = "build/release/summary.md";
 const NOTES = "build/release/notes.md";
 const GIT_CLIFF = join(dirname(fileURLToPath(import.meta.url)), "../node_modules/.bin/git-cliff");
 const TAG = /^v(\d+\.\d+\.\d+)$/;
+/** A release tag, or an edge version's (DEPLOY-EDGE-002), which only `bump` takes. */
+const BUMP_TAG = /^v(\d+\.\d+\.\d+(?:-edge\.[1-9]\d*)?)$/;
 
 /** Runs a command, returning its trimmed stdout, or undefined when it fails and `failure` is not given; with `failure`, fails naming it. */
 const sh = (cmd, args, failure) => {
@@ -175,7 +187,8 @@ function plan() {
   const bump = process.env.COHOST_RELEASE_BUMP ?? "";
   // git-cliff's range parser takes commits, not symbolic refs, so both ends are resolved here.
   const to = commitOf(replay || "main");
-  const described = spawnSync("git", ["describe", "--tags", "--abbrev=0", "--match", "v*", `${to}^`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
+  // An edge version's tag is never the last release (DEPLOY-EDGE-007).
+  const described = spawnSync("git", ["describe", "--tags", "--abbrev=0", "--match", "v*", "--exclude", "*-edge.*", `${to}^`], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] });
   const fromRef = process.env.COHOST_RELEASE_FROM || (described.status === 0 ? described.stdout.trim() : "");
   // `A..B` excludes A, so with no earlier tag the range is `to` alone: everything reachable from it, the first commit included.
   const range = fromRef ? `${commitOf(fromRef)}..${to}` : to;
@@ -229,9 +242,11 @@ function versionFiles(v) {
   ].filter(([f]) => existsSync(f));
 }
 
-// @spec DEPLOY-REL-017
+// @spec DEPLOY-REL-017, DEPLOY-EDGE-002
 function bump() {
-  const v = TAG.exec(releaseTag())[1];
+  const tag = process.env.COHOST_RELEASE_TAG ?? "";
+  const v = BUMP_TAG.exec(tag)?.[1];
+  if (!v) fail(`COHOST_RELEASE_TAG ${JSON.stringify(tag)} is neither v followed by an exact x.y.z nor such a tag followed by -edge.<n>`);
   const changed = [];
   for (const [file, set] of versionFiles(v)) {
     const before = readFileSync(file, "utf8");
@@ -244,15 +259,19 @@ function bump() {
   console.log(changed.length ? `release: set ${v} in ${changed.join(", ")}` : `release: every file already states ${v}`);
 }
 
-const api = async (path, init = {}) => {
+/** A GitHub API request; a path is under GITHUB_API_URL, a full URL (an upload) is taken as it is. Any status but `allowed` fails the step. */
+const request = async (path, init = {}, allowed = []) => {
   const token = process.env.COHOST_RELEASE_TOKEN || process.env.GITHUB_TOKEN;
-  const res = await fetch(`${process.env.GITHUB_API_URL || "https://api.github.com"}${path}`, {
+  const url = /^https?:/.test(path) ? path : `${process.env.GITHUB_API_URL || "https://api.github.com"}${path}`;
+  const res = await fetch(url, {
     ...init,
     headers: { accept: "application/vnd.github+json", "x-github-api-version": "2022-11-28", ...(token ? { authorization: `Bearer ${token}` } : {}), ...init.headers },
   });
-  if (!res.ok) fail(`GitHub API ${init.method ?? "GET"} ${path} answered ${res.status}`);
-  return res.json();
+  if (!res.ok && !allowed.includes(res.status)) fail(`GitHub API ${init.method ?? "GET"} ${path} answered ${res.status}`);
+  const text = await res.text();
+  return { status: res.status, json: text ? JSON.parse(text) : null };
 };
+const api = async (path, init = {}) => (await request(path, init)).json;
 
 // @spec DEPLOY-REL-018
 async function tag() {
@@ -304,7 +323,32 @@ async function replay() {
   console.log(`release: replaced the notes of ${name}`);
 }
 
-const steps = { plan, notes, bump, tag, replay, version: checkVersion, images, "check-pull": checkPull, compose, prune };
+// @spec DEPLOY-EDGE-006
+async function edgePublish() {
+  const v = version();
+  const repo = process.env.GITHUB_REPOSITORY ?? "";
+  const sha = process.env.GITHUB_SHA ?? "";
+  if (!repo || !sha) fail("GITHUB_REPOSITORY and GITHUB_SHA must both be set");
+  const image = `build/app/cohost-${v}-x86_64.AppImage`;
+  if (!existsSync(image)) fail(`${image} does not exist; run app:bundle first. The published edge build is left as it is`);
+  const old = await request(`/repos/${repo}/releases/tags/edge`, {}, [404]);
+  if (old.status !== 404) {
+    await request(`/repos/${repo}/releases/${old.json.id}`, { method: "DELETE" });
+    console.log("release: deleted the previous edge release");
+  }
+  if ((await request(`/repos/${repo}/git/refs/tags/edge`, { method: "DELETE" }, [404, 422])).status < 300) console.log("release: deleted the tag edge");
+  const body = [`The edge build of \`main\` at ${sha}, version \`${v}\`.`, "", "Not a release: run it from a checkout with `mise run app:edge`.", ""].join("\n");
+  const created = await api(`/repos/${repo}/releases`, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ tag_name: "edge", target_commitish: sha, name: `Edge build ${v}`, body, prerelease: true, make_latest: "false" }),
+  });
+  const upload = `${created.upload_url.replace(/\{[^}]*\}$/, "")}?name=cohost-edge-x86_64.AppImage`;
+  await api(upload, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: readFileSync(image) });
+  console.log(`release: published the edge build ${v} at ${sha}`);
+}
+
+const steps = { plan, notes, bump, tag, replay, version: checkVersion, images, "check-pull": checkPull, compose, prune, "edge-publish": edgePublish };
 const step = steps[process.argv[2] ?? ""];
 if (!step || process.argv.length > 3) fail(`usage: release.mjs <${Object.keys(steps).join(" | ")}>`);
 await step();

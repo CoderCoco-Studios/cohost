@@ -346,6 +346,12 @@ description = "Write build/release/docker-compose.yml with every application ima
 dir = "{{config_root}}"
 run = "node scripts/release.mjs compose"
 
+[tasks."edge:publish"]
+description = "Replace the GitHub prerelease tagged edge with this build's AppImage (the edge workflow's last step)"
+# @spec DEPLOY-EDGE-006
+dir = "{{config_root}}"
+run = "node scripts/release.mjs edge-publish"
+
 [tasks."release:prune"]
 description = "Remove the image build cache and every local image, to free the disk before the AppImage build"
 # @spec DEPLOY-REL-011
@@ -370,6 +376,19 @@ run = [
   "mise run build:helper || echo 'mise run app: the desktop audio helper build failed (see above); starting the app anyway, the helper shows as unavailable' >&2",
   "mise run app:build",
   "if [ -n \"$WSL_DISTRO_NAME\" ]; then export GALLIUM_DRIVER=\"${GALLIUM_DRIVER:-d3d12}\" GDK_BACKEND=\"${GDK_BACKEND:-x11}\"; fi; COHOST_APP_ROOT=\"$PWD\" APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
+]
+
+# The edge build (desktop-app "The edge build"): scripts/app-edge.mjs downloads the AppImage of the GitHub Release tagged `edge` when it changed,
+# then the AppImage runs as `app` runs its own, but with no COHOST_APP_ROOT, so the app takes the installed layout and pulls the images the edge
+# build pinned. It builds nothing. Raw, `exec` and the arguments after the task name as `app` (DESK-BLD-005).
+# @spec DESK-BLD-026, DESK-BLD-027, DESK-BLD-028, DESK-BLD-029
+[tasks."app:edge"]
+description = "Run the newest edge build (the app CI builds on every merge to main), downloading it when it changed: --host <address> and --advanced"
+dir = "{{config_root}}"
+raw = true
+run = [
+  "node scripts/app-edge.mjs",
+  "if [ -n \"$WSL_DISTRO_NAME\" ]; then export GALLIUM_DRIVER=\"${GALLIUM_DRIVER:-d3d12}\" GDK_BACKEND=\"${GDK_BACKEND:-x11}\"; fi; unset COHOST_APP_ROOT; APPIMAGE_EXTRACT_AND_RUN=1 exec build/edge/cohost-edge-x86_64.AppImage",
 ]
 
 # CI keeps the build image between runs (.github/workflows/app.yml): the image is named by the hash of its Dockerfile, so a loaded copy is the

@@ -130,6 +130,8 @@ stream, and any other streamer who installs it on their own machine.
 2. **The owner, developing.** The same person between streams, in a git
    checkout set up by the installer: starting the same app over the checkout
    (`mise run app`), which builds the service images from the working tree,
+   or trying what `main` holds without building anything (`mise run app:edge`,
+   which runs the edge build CI publishes on every merge),
    running one service under `mise run dev:<service>` against the rest in Compose, injecting test chat,
    screenshots and audio from the dashboard, reading the reflection pass's
    bullets and deleting the ones they do not like, and tuning talkativeness
@@ -446,8 +448,8 @@ Each tenet is a test a reviewer can apply to a design or a pull request.
     toolchains at all, only Docker with the Compose plugin and the NVIDIA
     stack, and no FUSE library (it runs with the AppImage's extract-and-run
     option): the AppImage carries everything the app reads, and the service
-    images are published, built by the release workflow from the same
-    pinned toolchains. Reject a setup step that
+    images are published, built by the release workflow, and by the edge
+    workflow on every merge to `main`, from the same pinned toolchains. Reject a setup step that
     installs anything else globally (`npm install -g`, `corepack enable`, a
     system Node, a user-wide rustup default, `build-essential` or a system
     `-dev` library), a version written in a second place without a check that

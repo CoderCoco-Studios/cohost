@@ -43,7 +43,8 @@ protect_breaking_commits = false
 filter_commits = false
 tag_pattern = "v[0-9]*"
 skip_tags = ""
-ignore_tags = ""
+# An edge version's tag is never a release (deployment DEPLOY-EDGE-007).
+ignore_tags = "-edge\\."
 topo_order = false
 sort_commits = "oldest"
 

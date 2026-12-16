@@ -7,11 +7,14 @@ FROM ubuntu:22.04@sha256:b000e69a50ff940390233025e7a337fb8469b509e2334fa4d018ac3
 ENV DEBIAN_FRONTEND=noninteractive
 
 # What Tauri 2 needs to build on Linux (WebKitGTK 4.1 and GTK 3 with their development files), what the AppImage bundler needs (file, patchelf,
-# xz, the SVG loader) and a C toolchain for the dependencies that compile C (the bundled SQLite).
+# xz, the SVG loader), the GStreamer plugins the bundler copies into the AppImage so the webview plays audio (desktop-app DESK-BLD-030: the base
+# and good plugins and the PulseAudio sink; the core elements come with WebKitGTK's own GStreamer) and a C toolchain for the dependencies that
+# compile C (the bundled SQLite).
+# @spec DESK-BLD-030
 RUN apt-get update \
     && apt-get install --yes --no-install-recommends \
-        build-essential ca-certificates curl file git libayatana-appindicator3-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev \
-        libxdo-dev patchelf pkg-config xz-utils \
+        build-essential ca-certificates curl file git gstreamer1.0-plugins-base gstreamer1.0-plugins-good gstreamer1.0-pulseaudio \
+        libayatana-appindicator3-dev librsvg2-dev libssl-dev libwebkit2gtk-4.1-dev libxdo-dev patchelf pkg-config xz-utils \
     && rm -rf /var/lib/apt/lists/*
 
 # The Rust toolchain: the version of rust-toolchain.toml (a test holds the two equal), installed by the rustup release named here and checked

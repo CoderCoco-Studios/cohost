@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 // Checks the installed app's AppImage (`mise run app:bundle:check`): unpacks it into a new temporary directory with its own
 // `--appimage-extract` and fails, naming each path, unless every resource and the desktop audio helper is where the installed layout looks
-// for it (dashboard-server DSRV-LOC-023): usr/lib/cohost beside usr/bin. The development overlay must be absent, and every application
+// for it (dashboard-server DSRV-LOC-023): usr/lib/cohost beside usr/bin, and unless GStreamer's bundled plugins and their launcher hook are there. The development overlay must be absent, and every application
 // image the bundled Compose file names must be pinned by digest. With `--dir <unpacked>` it checks an unpacked tree instead.
-// Usage: node scripts/app-bundle-check.mjs [<AppImage> | --dir <unpacked>]   @spec DESK-BLD-025
+// Usage: node scripts/app-bundle-check.mjs [<AppImage> | --dir <unpacked>]   @spec DESK-BLD-025, DESK-BLD-030
 import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -23,6 +23,13 @@ const REQUIRED = [
   `${RESOURCES}/docker/stt-kyutai/`,
   "usr/bin/cohost",
   "usr/bin/cohost-desktop-audio",
+  // DESK-BLD-030: the GStreamer plugins a clip plays through, and the launcher hook that names their folder as GStreamer's only plugin path.
+  "usr/lib/gstreamer-1.0/libgstcoreelements.so",
+  "usr/lib/gstreamer-1.0/libgstautodetect.so",
+  "usr/lib/gstreamer-1.0/libgstpulseaudio.so",
+  "usr/lib/gstreamer-1.0/libgstwavparse.so",
+  "usr/lib/gstreamer-1.0/libgstplayback.so",
+  "apprun-hooks/linuxdeploy-plugin-gstreamer.sh",
 ];
 /** An application image, published by the release workflow; any other image is an infrastructure or engine image. */
 const APPLICATION_IMAGE = /ghcr\.io\/codercoco-studios\/cohost-[a-z0-9-]+(?:[:@][^\s}]*)?/g;

@@ -35,7 +35,11 @@ jobs:
       - uses: jdx/mise-action@v5.3.0
         with:
           version: 2026.11.14
+      # git-cliff looks up each commit's author on GitHub, which an anonymous runner is refused: it takes the workflow's token, as the cut does.
       - id: plan
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITHUB_REPO: ${{ github.repository }}
         run: mise run release:plan
       - env:
           COHOST_RELEASE_TAG: ${{ steps.plan.outputs.tag }}-edge.${{ github.run_number }}

@@ -48,7 +48,9 @@ test("the edge job plans the next version, bumps the checkout to its edge versio
   assert.deepEqual(checkout.with, { "fetch-depth": "0", "fetch-tags": "true" }, "the pushed commit, with its history and tags for the plan");
   assert.deepEqual(runs(edge!.steps), ["mise run release:plan", "mise run release:bump", "mise run release:images", "mise run release:check-pull", "mise run release:compose", "mise run release:prune",
     "mise run app:image:load", "COHOST_BUNDLE_COMPOSE=build/release/docker-compose.yml mise run app:bundle", "mise run app:bundle:check", "mise run app:image:save", "mise run edge:publish"]);
-  assert.equal(edge!.steps.find((s) => s.run === "mise run release:plan")!.id, "plan");
+  const plan = edge!.steps.find((s) => s.run === "mise run release:plan")!;
+  assert.equal(plan.id, "plan");
+  assert.deepEqual(plan.env, { GITHUB_TOKEN: "${{ github.token }}", GITHUB_REPO: "${{ github.repository }}" }, "git-cliff's author lookup is authenticated");
   assert.deepEqual(edge!.steps.find((s) => s.run === "mise run release:bump")!.env, { COHOST_RELEASE_TAG: "${{ steps.plan.outputs.tag }}-edge.${{ github.run_number }}" });
   assert.equal(edge!.env.COHOST_RELEASE_PUSH, undefined, "the images are pushed");
   const text = readRepo(FILE);

@@ -12,7 +12,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { readRepo, rel, repoRoot, task } from "./helpers/mise.js";
 import { createHash } from "node:crypto";
-import { DISPLAY_CAUSE, HEADLESS_WARNING, NO_WINDOW_LAYER_CAUSE, USAGE_LINE, badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageContentsDockerArgs, imageContentsFailures, imageTag, SIGTERM_STATUS, siteFiles, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
+import { DISPLAY_CAUSE, HEADLESS_WARNING, NO_WINDOW_LAYER_CAUSE, USAGE_LINE, badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageContentsDockerArgs, imageContentsFailures, imageTag, missingMediaFramework, SIGTERM_STATUS, siteFiles, smokeFailures, wrapperScript } from "../../../scripts/dev/app-smoke-checks.js";
 import { dockerInstructions, installsExactVersion, isPinnedImage, unpinnedImages } from "./helpers/pins.js";
 
 const APPIMAGE = "build/app/cohost.AppImage";
@@ -44,6 +44,25 @@ test("the Tauri config builds an AppImage that bundles the webview's libraries",
   const targets = conf.bundle?.targets;
   assert.ok(targets === "appimage" || (Array.isArray(targets) && targets.length === 1 && targets[0] === "appimage"), "the one bundle target is appimage");
   assert.ok(conf.bundle?.linux?.appimage, "the AppImage bundle is configured, so the bundler gathers the webview's shared libraries");
+});
+
+// @spec DESK-BLD-030
+test("the AppImage bundles the build container's GStreamer core elements, base and good plugins and PulseAudio sink", () => {
+  const conf = JSON.parse(readRepo("crates/cohost-desktop/tauri.conf.json")) as { bundle?: { linux?: { appimage?: { bundleMediaFramework?: unknown } } } };
+  assert.equal(conf.bundle?.linux?.appimage?.bundleMediaFramework, true, "the bundler gathers GStreamer's plugins and installs the launcher hook that points GStreamer at them");
+  const dockerfile = readRepo("docker/app-build/Dockerfile");
+  for (const pkg of ["gstreamer1.0-plugins-base", "gstreamer1.0-plugins-good", "gstreamer1.0-pulseaudio"]) {
+    assert.match(dockerfile, new RegExp(`(^|\\s)${pkg.replace(/\./g, "\\.")}(\\s|$)`, "m"), `the build container holds ${pkg}`);
+  }
+  assert.doesNotMatch(dockerfile, /gstreamer1\.0-plugins-ugly/, "no plugin whose licence makes it hard to redistribute");
+});
+
+// @spec DESK-BLD-030
+test("an AppImage bundles the media framework when its tree holds the plugins a clip plays through and the launcher's GStreamer hook", () => {
+  const all = ["usr/lib/gstreamer-1.0/libgstcoreelements.so", "usr/lib/gstreamer-1.0/libgstautodetect.so", "usr/lib/gstreamer-1.0/libgstpulseaudio.so", "usr/lib/gstreamer-1.0/libgstwavparse.so", "usr/lib/gstreamer-1.0/libgstplayback.so", "apprun-hooks/linuxdeploy-plugin-gstreamer.sh"];
+  assert.deepEqual(missingMediaFramework(all), []);
+  assert.deepEqual(missingMediaFramework(all.filter((f) => !f.endsWith("libgstautodetect.so"))), ["usr/lib/gstreamer-1.0/libgstautodetect.so"]);
+  assert.deepEqual(missingMediaFramework(["usr/lib/libgstreamer-1.0.so.0"]), all, "GStreamer's core library alone is not the media framework");
 });
 
 // @spec DESK-BLD-003

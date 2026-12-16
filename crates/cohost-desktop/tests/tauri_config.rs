@@ -1,4 +1,4 @@
-//! The Tauri configuration and the manifest's feature (DESK-LAY-002, -003, -009, -010, DESK-WV-002, -003, DESK-BLD-002, -012): read from the
+//! The Tauri configuration and the manifest's feature (DESK-LAY-002, -003, -009, -010, DESK-WV-002, -003, DESK-BLD-002, -012, -030): read from the
 //! files, so they run on a host with no WebKitGTK and with no Tauri crate, and a value changed later fails here.
 use cohost_desktop::policy::{Policy, configured_content_security_policy};
 use serde_json::Value;
@@ -155,6 +155,16 @@ fn the_configured_policy_is_the_policy_of_an_origin_with_the_origin_written_as_s
     assert_eq!(
         concrete.replace(" ws://127.0.0.1:4100", ""),
         configured.replace("'self'", "http://127.0.0.1:4100")
+    );
+}
+
+// @spec DESK-BLD-030
+#[test]
+fn the_appimage_bundles_the_media_framework_the_webview_plays_audio_through() {
+    assert_eq!(
+        config()["bundle"]["linux"]["appimage"]["bundleMediaFramework"],
+        serde_json::json!(true),
+        "the bundler gathers GStreamer's plugins and installs the launcher hook that points GStreamer at them alone"
     );
 }
 

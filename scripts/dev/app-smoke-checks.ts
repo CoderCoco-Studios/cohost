@@ -123,6 +123,23 @@ export function bundlesWebview(files: string[]): boolean {
   return has(/(^|\/)libwebkit2gtk-4\.1\.so(\.\d+)*$/) && has(/(^|\/)libjavascriptcoregtk-4\.1\.so(\.\d+)*$/);
 }
 
+/** The files an unpacked AppImage needs to play the page's audio (DESK-BLD-030): GStreamer's bundled plugins and the launcher hook. */
+export const MEDIA_FRAMEWORK_FILES = [
+  "usr/lib/gstreamer-1.0/libgstcoreelements.so",
+  "usr/lib/gstreamer-1.0/libgstautodetect.so",
+  "usr/lib/gstreamer-1.0/libgstpulseaudio.so",
+  "usr/lib/gstreamer-1.0/libgstwavparse.so",
+  "usr/lib/gstreamer-1.0/libgstplayback.so",
+  "apprun-hooks/linuxdeploy-plugin-gstreamer.sh",
+];
+
+/** Which of `MEDIA_FRAMEWORK_FILES` the files of an unpacked AppImage lack: empty when it bundles the media framework (DESK-BLD-030). */
+// @spec DESK-BLD-030
+export function missingMediaFramework(files: string[]): string[] {
+  const have = new Set(files);
+  return MEDIA_FRAMEWORK_FILES.filter((f) => !have.has(f));
+}
+
 /** The name of the build image `mise run app:build` makes from a Dockerfile (mise.toml: the first 16 hex digits of its SHA-256). */
 export function imageTag(dockerfile: Buffer): string {
   return `cohost-app-build:${createHash("sha256").update(dockerfile).digest("hex").slice(0, 16)}`;

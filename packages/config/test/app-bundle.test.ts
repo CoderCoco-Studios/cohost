@@ -134,6 +134,12 @@ function unpacked(over: Record<string, string> = {}): string {
     "usr/lib/cohost/docker/tts-pocket/entrypoint.sh": "",
     "usr/lib/cohost/docker/stt-nemotron/Dockerfile": "",
     "usr/lib/cohost/docker/stt-kyutai/Dockerfile": "",
+    "usr/lib/gstreamer-1.0/libgstcoreelements.so": "",
+    "usr/lib/gstreamer-1.0/libgstautodetect.so": "",
+    "usr/lib/gstreamer-1.0/libgstpulseaudio.so": "",
+    "usr/lib/gstreamer-1.0/libgstwavparse.so": "",
+    "usr/lib/gstreamer-1.0/libgstplayback.so": "",
+    "apprun-hooks/linuxdeploy-plugin-gstreamer.sh": "",
     ...over,
   });
   return dir;
@@ -152,16 +158,17 @@ test("the check passes a whole tree, whose infrastructure and engine images need
   assert.equal(spawnSync(process.execPath, [spaced, "--dir", empty], { encoding: "utf8" }).status, 1, "the check runs from a path with a space");
 });
 
-// @spec DESK-BLD-025
-test("the check names each missing resource, a missing helper, the development overlay and an application image without a digest", () => {
+// @spec DESK-BLD-025, DESK-BLD-030
+test("the check names each missing resource, a missing helper, a missing GStreamer plugin or hook, the development overlay and an application image without a digest", () => {
   const dir = unpacked({
     "usr/lib/cohost/docker/stt-kyutai/docker-compose.build.yml": "",
     "usr/lib/cohost/compose/docker-compose.yml": `services:\n  chat:\n    image: "ghcr.io/codercoco-studios/cohost-chat:1.2.3@${DIGEST}" # pinned\n  tools:\n    image: ghcr.io/codercoco-studios/cohost-tools\n  eyes:\n    image: \${EYES_IMAGE:-ghcr.io/codercoco-studios/cohost-eyes:1.2.3}\n  cortex:\n    image: ghcr.io/codercoco-studios/cohost-cortex:\${COHOST_VERSION:?COHOST_VERSION is unset}\n  memory:\n    image: ghcr.io/codercoco-studios/cohost-memory:1.2.3@sha256:abc\n`,
   });
-  for (const gone of ["usr/bin/cohost-desktop-audio", "usr/lib/cohost/docs", "usr/lib/cohost/seed"]) spawnSync("rm", ["-rf", join(dir, gone)]);
+  for (const gone of ["usr/bin/cohost-desktop-audio", "usr/lib/cohost/docs", "usr/lib/cohost/seed", "usr/lib/gstreamer-1.0/libgstautodetect.so", "apprun-hooks/linuxdeploy-plugin-gstreamer.sh"]) spawnSync("rm", ["-rf", join(dir, gone)]);
   const r = check(["--dir", dir]);
   assert.equal(r.status, 1);
   assert.deepEqual(problems(r).toSorted(), [
+    "app:bundle:check: apprun-hooks/linuxdeploy-plugin-gstreamer.sh: missing",
     "app:bundle:check: usr/bin/cohost-desktop-audio: missing",
     "app:bundle:check: usr/lib/cohost/compose/docker-compose.yml: ${EYES_IMAGE:-ghcr.io/codercoco-studios/cohost-eyes:1.2.3} is not pinned by digest",
     "app:bundle:check: usr/lib/cohost/compose/docker-compose.yml: ghcr.io/codercoco-studios/cohost-cortex:${COHOST_VERSION:?COHOST_VERSION is unset} is not pinned by digest",
@@ -170,6 +177,7 @@ test("the check names each missing resource, a missing helper, the development o
     "app:bundle:check: usr/lib/cohost/docker/stt-kyutai/docker-compose.build.yml: the development overlay is bundled",
     "app:bundle:check: usr/lib/cohost/docs/index.html: missing",
     "app:bundle:check: usr/lib/cohost/seed/: missing",
+    "app:bundle:check: usr/lib/gstreamer-1.0/libgstautodetect.so: missing",
   ]);
   const fileForFolder = unpacked();
   spawnSync("rm", ["-rf", join(fileForFolder, "usr/lib/cohost/docker/stt-nemotron")]);

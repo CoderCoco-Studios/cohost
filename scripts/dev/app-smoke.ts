@@ -9,7 +9,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageContentsDockerArgs, imageContentsFailures, imageTag, siteFiles, smokeFailures, wrapperScript } from "./app-smoke-checks.js";
+import { badArgumentDockerArgs, badArgumentFailures, bundlesWebview, imageContentsDockerArgs, imageContentsFailures, imageTag, missingMediaFramework, siteFiles, smokeFailures, wrapperScript } from "./app-smoke-checks.js";
 
 const repo = fileURLToPath(new URL("../../", import.meta.url));
 const appImage = process.argv[2] ?? join(repo, "build/app/cohost.AppImage");
@@ -65,6 +65,7 @@ try {
   const stderr = server.stderr.join("");
   failures = smokeFailures({ health, stderr, exit });
   if (!bundlesWebview(files)) failures.push("the AppImage bundles no WebKitGTK and JavaScriptCore libraries");
+  for (const f of missingMediaFramework(files)) failures.push(`the AppImage lacks ${f}, so the window cannot play audio`);
   for (const f of siteFiles(files).slice(0, 5)) failures.push(`the AppImage carries ${f}, a file of the dashboard UI or the docs site`);
   const badFailures = badArgumentFailures({ status: bad.status, stderr: bad.stderr ?? "" });
   if (badFailures.length > 0) console.error(`app-smoke: the bad-argument run's standard error was:\n${bad.stderr ?? ""}${bad.error ? String(bad.error) : ""}`);

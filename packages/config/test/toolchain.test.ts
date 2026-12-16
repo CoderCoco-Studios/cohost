@@ -822,6 +822,8 @@ const versionProblems = (files: [string, string][]): string[] => {
       if (own !== version) out.push(`${file}: [workspace.package] version is ${JSON.stringify(own)}, the root package.json's is "${version}"`);
     } else if (file.startsWith("crates/")) {
       if (!inheritsVersion(text) || tomlString(text, "version", "package") !== undefined) out.push(`${file}: [package] does not take its version from the workspace (version.workspace = true)`);
+      for (const m of text.matchAll(/^\s*([\w-]+)\s*=\s*\{([^}\n]*)\}/gm))
+        if (/\bpath\s*=/.test(m[2]!) && /\bversion\s*=/.test(m[2]!)) out.push(`${file}: the dependency ${m[1]} names a path and a version requirement, which another version of the workspace would not meet`);
     } else if (/^\s*\[package\]/m.test(text)) {
       const own = tomlString(text, "version", "package");
       if (own !== version) out.push(`${file}: [package] version is ${JSON.stringify(own)}, the root package.json's is "${version}"`);
@@ -858,6 +860,8 @@ test("the version check fails, naming the file, for each kind of second version"
   assert.deepEqual(withFile("Cargo.toml", '[workspace]\nmembers = ["crates/*"]\n'), ['Cargo.toml: [workspace.package] version is undefined, the root package.json\'s is "1.2.3"']);
   assert.deepEqual(withFile("crates/a/Cargo.toml", '[package]\nname = "a"\nversion = "1.2.3"\n'), ["crates/a/Cargo.toml: [package] does not take its version from the workspace (version.workspace = true)"]);
   assert.deepEqual(withFile("crates/a/Cargo.toml", '[package]\nname = "a"\n'), ["crates/a/Cargo.toml: [package] does not take its version from the workspace (version.workspace = true)"]);
+  assert.deepEqual(withFile("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n\n[dependencies]\nb = { path = "../b" }\n'), []);
+  assert.deepEqual(withFile("crates/a/Cargo.toml", '[package]\nname = "a"\nversion.workspace = true\n\n[dependencies]\nb = { version = "1.2.3", path = "../b" }\n'), ["crates/a/Cargo.toml: the dependency b names a path and a version requirement, which another version of the workspace would not meet"]);
   assert.deepEqual(withFile("examples/e/Cargo.toml", '[package]\nname = "e"\nversion = "0.0.1"\n'), ['examples/e/Cargo.toml: [package] version is "0.0.1", the root package.json\'s is "1.2.3"']);
   assert.deepEqual(withFile("package.json", '{"version":"^1.2.3"}'), ["package.json: version is not an exact x.y.z"]);
   // The root's version moving alone is a problem of every file that still holds the old one.

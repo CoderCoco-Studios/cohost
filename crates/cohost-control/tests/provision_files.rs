@@ -3,21 +3,23 @@
 use cohost_control::deliveries::{
     DeliveryRecord, control_token_refusal, deliveries_file, read_deliveries, write_deliveries,
 };
-use cohost_control::logs_dir::ensure_logs_dir;
+use cohost_control::logs_dir::ensure_mounted_dirs;
 use std::collections::BTreeMap;
 use std::os::unix::fs::PermissionsExt;
 use std::sync::Mutex;
 
 // @spec CTRL-RUNTIME-016
 #[test]
-fn logs_is_created_in_the_data_folder() {
+fn every_folder_compose_would_create_is_created_in_the_data_folder() {
     let root = tempfile::tempdir().unwrap();
     let warnings = Mutex::new(Vec::<String>::new());
-    ensure_logs_dir(root.path(), &|m| {
+    ensure_mounted_dirs(root.path(), &|m| {
         warnings.lock().unwrap().push(m.to_string())
     });
-    assert!(root.path().join("logs").is_dir());
-    ensure_logs_dir(root.path(), &|m| {
+    for d in ["logs", "chat", "avatar", "mouth/outputs"] {
+        assert!(root.path().join(d).is_dir(), "{d}");
+    }
+    ensure_mounted_dirs(root.path(), &|m| {
         warnings.lock().unwrap().push(m.to_string())
     });
     assert!(
@@ -36,9 +38,13 @@ fn a_data_logs_that_cannot_be_created_is_a_warning() {
     )
     .unwrap();
     let warnings = Mutex::new(Vec::<String>::new());
-    ensure_logs_dir(root.path(), &|m| {
+    ensure_mounted_dirs(root.path(), &|m| {
         warnings.lock().unwrap().push(m.to_string())
     });
+    // The one that cannot be made is one warning; the others are made all the same.
+    for d in ["chat", "avatar", "mouth/outputs"] {
+        assert!(root.path().join(d).is_dir(), "{d}");
+    }
     let w = warnings.lock().unwrap();
     assert_eq!(w.len(), 1);
     assert!(

@@ -23,20 +23,20 @@ const compose = parse(composeText(readFileSync(root("docker-compose.yml"), "utf8
 };
 
 // @spec DEPLOY-COMPOSE-022
-test("chat mounts $DATA/chat beside its projection and $DATA/logs, and no other service mounts the data folder beyond $DATA/logs, its own projection, avatar's $DATA/avatar and reflect's $DATA/memory", () => {
+test("chat mounts $DATA/chat beside its projection and $DATA/logs, and no other service mounts the data folder beyond $DATA/logs, its own projection, avatar's $DATA/avatar, mouth's $DATA/mouth/outputs and reflect's $DATA/memory", () => {
   assert.deepEqual(compose.services.chat!.volumes, ["$DATA/logs:/var/lib/cohost/logs", "$DATA/chat:/var/lib/cohost/chat", projectionMount("chat")]);
   for (const [name, svc] of Object.entries(compose.services)) {
     if (name === "chat") continue;
-    const allowed = new Set(["$DATA/logs", `$DATA/projections/${unitOf(name)}`, ...(name === "avatar" ? ["$DATA/avatar"] : []), ...(name === "reflect" ? ["$DATA/memory"] : [])]);
+    const allowed = new Set(["$DATA/logs", `$DATA/projections/${unitOf(name)}`, ...(name === "avatar" ? ["$DATA/avatar"] : []), ...(name === "mouth" ? ["$DATA/mouth/outputs"] : []), ...(name === "reflect" ? ["$DATA/memory"] : [])]);
     const extra = (svc.volumes ?? []).map(sourceOf).filter((s) => /^\$DATA(\/|$)/.test(s) && !allowed.has(s));
     assert.deepEqual(extra, [], `${name} mounts no other part of the data folder`);
   }
 });
 
 // @spec DEPLOY-COMPOSE-020, DEPLOY-COMPOSE-033
-test("mouth mounts only its projection and $DATA/logs beside its /run/cohost tmpfs, publishes no port and waits for redis alone", () => {
+test("mouth mounts only its projection, $DATA/logs and $DATA/mouth/outputs beside its /run/cohost tmpfs, publishes no port and waits for redis alone", () => {
   const mouth = compose.services.mouth!;
-  assert.deepEqual(mouth.volumes, ["$DATA/logs:/var/lib/cohost/logs", projectionMount("mouth")]);
+  assert.deepEqual(mouth.volumes, ["$DATA/logs:/var/lib/cohost/logs", "$DATA/mouth/outputs:/var/lib/cohost/mouth/outputs", projectionMount("mouth")]);
   assert.deepEqual(mouth.tmpfs, TMPFS);
   assert.equal(mouth.ports, undefined);
   assert.deepEqual(Object.keys(mouth.depends_on ?? {}), ["redis"]);

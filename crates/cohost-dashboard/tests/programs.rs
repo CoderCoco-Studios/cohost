@@ -165,3 +165,34 @@ fn an_appdir_that_is_no_unpacked_folder_names_nothing_stale() {
     assert!(stale_unpacked(&mounted, uid, &[]).is_empty());
     assert!(stale_unpacked(std::path::Path::new(""), uid, &[]).is_empty());
 }
+
+// @spec DESK-PROC-026
+#[test]
+fn inside_wsl_the_graphics_defaults_are_the_gpu_renderer_and_the_x11_backend_where_unset() {
+    use cohost_dashboard::programs::wsl_graphics_defaults as d;
+    assert_eq!(
+        d(Some("Ubuntu"), None, None),
+        [("GALLIUM_DRIVER", "d3d12"), ("GDK_BACKEND", "x11")]
+    );
+    assert_eq!(
+        d(Some("Ubuntu"), Some(""), Some("")),
+        [("GALLIUM_DRIVER", "d3d12"), ("GDK_BACKEND", "x11")]
+    );
+    assert_eq!(
+        d(Some("Ubuntu"), Some("llvmpipe"), None),
+        [("GDK_BACKEND", "x11")]
+    );
+    assert_eq!(
+        d(Some("Ubuntu"), None, Some("wayland")),
+        [("GALLIUM_DRIVER", "d3d12")]
+    );
+    assert!(d(Some("Ubuntu"), Some("llvmpipe"), Some("wayland")).is_empty());
+}
+
+// @spec DESK-PROC-026
+#[test]
+fn outside_wsl_no_graphics_default_is_set() {
+    use cohost_dashboard::programs::wsl_graphics_defaults as d;
+    assert!(d(None, None, None).is_empty());
+    assert!(d(Some(""), None, None).is_empty());
+}

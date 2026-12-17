@@ -295,9 +295,9 @@ test("app names the repository root to the AppImage in COHOST_APP_ROOT", () => {
 });
 
 // @spec DESK-BLD-022
-test("app sets the GPU renderer and the X11 backend inside WSL, keeps the caller's values and sets neither outside WSL", () => {
+test("app sets neither the renderer nor the display backend, inside WSL or outside it: the app sets its own", () => {
   const gfx = (r: ReturnType<typeof runApp>) => r.calls.find((c) => c.startsWith("gfx "));
-  assert.equal(gfx(runApp({ hasImage: true, env: { WSL_DISTRO_NAME: "Ubuntu" } })), "gfx gallium=d3d12 gdk=x11");
+  assert.equal(gfx(runApp({ hasImage: true, env: { WSL_DISTRO_NAME: "Ubuntu" } })), "gfx gallium= gdk=");
   assert.equal(gfx(runApp({ hasImage: true, env: { WSL_DISTRO_NAME: "Ubuntu", GALLIUM_DRIVER: "llvmpipe", GDK_BACKEND: "wayland" } })), "gfx gallium=llvmpipe gdk=wayland");
   assert.equal(gfx(runApp({ hasImage: true })), "gfx gallium= gdk=");
 });

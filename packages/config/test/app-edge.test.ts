@@ -116,14 +116,14 @@ test("app:edge downloads again when the AppImage is missing though the asset id 
 });
 
 // @spec DESK-BLD-027, DESK-BLD-028
-test("app:edge runs the AppImage with extract-and-run, every argument and its exit status, in the installed layout, with WSL's renderer", async () => {
+test("app:edge runs the AppImage with extract-and-run, every argument and its exit status, in the installed layout, and sets no renderer of its own", async () => {
   const dir = mkdtempSync(join(tmpdir(), "app-edge-"));
   const gh = await fakeGitHub(() => [200, edgeRelease(gh.url, 1)], () => [200, fakeImage(join(dir, "calls"), "edge", 6)]);
   try {
     const r = await runEdge(dir, gh.url, { args: ["--host", "0.0.0.0", "--advanced"], env: { COHOST_APP_ROOT: dir, WSL_DISTRO_NAME: "Ubuntu" } });
     assert.equal(r.status, 6, "the app's status is the task's");
     assert.ok(r.calls.includes("app edge --host 0.0.0.0 --advanced"), r.calls.join(" | "));
-    assert.ok(r.calls.includes("env extract=1 root=unset gallium=d3d12 gdk=x11"), r.calls.join(" | "));
+    assert.ok(r.calls.includes("env extract=1 root=unset gallium= gdk="), r.calls.join(" | "));
     const kept = await runEdge(dir, gh.url, { env: { WSL_DISTRO_NAME: "Ubuntu", GALLIUM_DRIVER: "llvmpipe", GDK_BACKEND: "wayland" } });
     assert.ok(kept.calls.includes("env extract=1 root=unset gallium=llvmpipe gdk=wayland"), kept.calls.join(" | "));
     const outside = await runEdge(dir, gh.url);

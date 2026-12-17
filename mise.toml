@@ -282,9 +282,12 @@ test -f "build/app/$name"
 # Unpacks the installed app's AppImage and checks that every resource and the helper is where the installed layout looks for it.
 # @spec DESK-BLD-025
 [tasks."app:bundle:check"]
-description = "Unpack build/app/cohost-<version>-x86_64.AppImage and check its resources, its helper and its digest-pinned images"
+description = "Unpack build/app/cohost-<version>-x86_64.AppImage and check its resources, its helper and its digest-pinned images, then open its window on a clean ubuntu:24.04"
 dir = "{{config_root}}"
-run = 'node scripts/app-bundle-check.mjs "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"'
+run = [
+  'node scripts/app-bundle-check.mjs "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"',
+  'scripts/app-window-smoke.sh "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"',
+]
 
 # ------------------------------------------------------------------------------------------ release
 # The release's steps (.github/workflows/release.yml, started by hand, runs the cutting steps and then the build steps in order, and the
@@ -375,7 +378,7 @@ run = [
   "mise run docs:build || echo 'mise run app: the docs build failed (see above); starting the app anyway' >&2",
   "mise run build:helper || echo 'mise run app: the desktop audio helper build failed (see above); starting the app anyway, the helper shows as unavailable' >&2",
   "mise run app:build",
-  "if [ -n \"$WSL_DISTRO_NAME\" ]; then export GALLIUM_DRIVER=\"${GALLIUM_DRIVER:-d3d12}\" GDK_BACKEND=\"${GDK_BACKEND:-x11}\"; fi; COHOST_APP_ROOT=\"$PWD\" APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
+  "COHOST_APP_ROOT=\"$PWD\" APPIMAGE_EXTRACT_AND_RUN=1 exec build/app/cohost.AppImage",
 ]
 
 # The edge build (desktop-app "The edge build"): scripts/app-edge.mjs downloads the AppImage of the GitHub Release tagged `edge` when it changed,
@@ -388,7 +391,7 @@ dir = "{{config_root}}"
 raw = true
 run = [
   "node scripts/app-edge.mjs",
-  "if [ -n \"$WSL_DISTRO_NAME\" ]; then export GALLIUM_DRIVER=\"${GALLIUM_DRIVER:-d3d12}\" GDK_BACKEND=\"${GDK_BACKEND:-x11}\"; fi; unset COHOST_APP_ROOT; APPIMAGE_EXTRACT_AND_RUN=1 exec build/edge/cohost-edge-x86_64.AppImage",
+  "unset COHOST_APP_ROOT; APPIMAGE_EXTRACT_AND_RUN=1 exec build/edge/cohost-edge-x86_64.AppImage",
 ]
 
 # CI keeps the build image between runs (.github/workflows/app.yml): the image is named by the hash of its Dockerfile, so a loaded copy is the

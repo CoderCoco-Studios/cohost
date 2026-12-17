@@ -364,7 +364,7 @@ fn environment_reads() -> Vec<(String, String)> {
 fn the_crate_reads_no_environment_variable_but_those_of_the_allow_list_and_never_a_port() {
     // Every read of the process environment in `src` and why it is made. The ports come from the settings store alone: no `PORT`,
     // `DASHBOARD_PORT` or `DASHBOARD_LAN_PORT` is read, and neither is `DASHBOARD_HOST` (the bind address is the app's `--host` argument).
-    let allowed: [(&str, &str, &str); 25] = [
+    let allowed: [(&str, &str, &str); 24] = [
         ("src/bus.rs", "REDIS_URL", "the bus's address"),
         (
             "src/heartbeat.rs",
@@ -433,6 +433,11 @@ fn the_crate_reads_no_environment_variable_but_those_of_the_allow_list_and_never
         ),
         (
             "src/programs.rs",
+            "*",
+            "the process environment the host environment is made from, for the stack and the browser opener (DSRV-PROC-016)",
+        ),
+        (
+            "src/programs.rs",
             "PATH",
             "where the browser opener programs are looked for",
         ),
@@ -440,11 +445,6 @@ fn the_crate_reads_no_environment_variable_but_those_of_the_allow_list_and_never
             "src/logging/mod.rs",
             "NO_COLOR",
             "whether the terminal log is coloured",
-        ),
-        (
-            "src/server.rs",
-            "*",
-            "the environment the control plane's stack is given, and the CONTROL_TOKEN refusal reads",
         ),
         (
             "src/server.rs",
@@ -460,11 +460,6 @@ fn the_crate_reads_no_environment_variable_but_those_of_the_allow_list_and_never
             "src/start.rs",
             "*",
             "the environment the CONTROL_TOKEN refusal reads",
-        ),
-        (
-            "src/start.rs",
-            "*",
-            "the environment the recovery mode's stack is given",
         ),
         (
             "src/start.rs",

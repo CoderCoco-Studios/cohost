@@ -555,7 +555,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "261 specs: 254 [x], 7 [ ], 0 [D]. Open: DEPLOY-HOST-008 (the host's graphics libraries on the What you need page) and the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The edge workflow and `edge:publish` are built. The hand-started release workflow and its tasks are built; a real release run is the owner's to start."
+    next: "261 specs: 255 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The edge workflow and `edge:publish` are built. The hand-started release workflow and its tasks are built; a real release run is the owner's to start."
     drift: null
 
   docs-site:
@@ -591,7 +591,7 @@ arrows:
     blocks: [desktop-app]
     blockedBy: [native-core, dashboard/server, dashboard/host, dashboard/avatar, dashboard/settings, dashboard/viewers, dashboard/say, dashboard/shell]
     detail: dashboard-server.md
-    next: "410 specs: 405 [x], 3 [ ], 2 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the host environment (DSRV-PROC-016) and the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
+    next: "410 specs: 406 [x], 2 [ ], 2 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented. The crate crates/cohost-dashboard is a library with no executable; the desktop app's binary is the one program that starts it. Retired numbers are among the [x] lines. Open: the measured gate (DSRV-GATE-001, -002). Deferred: DSRV-PROC-010 and DSRV-DEF-001, the pinned unlock line."
     drift: null
 
   desktop-app:

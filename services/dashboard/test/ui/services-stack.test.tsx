@@ -69,12 +69,14 @@ test("Launch shows while the stack is down; Restart all, Rebuild and Stop stack 
 });
 
 // @spec DASH-HOST-UI-017
-test("Launch asks first and says the images are rebuilt; confirming posts /stack/launch with the token and reports after the 202", async () => {
+test("Launch asks first and says what it does to the images in an install and in a checkout; confirming posts /stack/launch with the token and reports after the 202", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "down" }) });
   app.fetch.on("POST /stack/launch", { status: 202, json: { ok: true, action: "launch" } });
   await press("Launch");
   const dlg = screen.getByRole("dialog", { name: "Launch the stack?" });
-  assert.match(dlg.textContent ?? "", /images are rebuilt/i);
+  assert.match(dlg.textContent ?? "", /installed app downloads the published images it does not have yet/i);
+  assert.match(dlg.textContent ?? "", /checkout builds the images from its code/i);
+  assert.doesNotMatch(dlg.textContent ?? "", /This runs docker compose/i);
   assert.equal(app.fetch.callsTo("POST /stack/launch").length, 0, "nothing is sent before confirming");
   await confirm("Launch");
   await waitFor(() => assert.equal(app.fetch.callsTo("POST /stack/launch").length, 1));
@@ -83,11 +85,14 @@ test("Launch asks first and says the images are rebuilt; confirming posts /stack
 });
 
 // @spec DASH-HOST-UI-017
-test("Rebuild says the images are rebuilt first; Restart all and Stop stack each ask, then post their route; Cancel sends nothing", async () => {
+test("Rebuild says what it does to the images in an install and in a checkout; Restart all and Stop stack each ask, then post their route; Cancel sends nothing", async () => {
   const { app } = await mountServices({ control: ON, stack: stackMsg({ state: "up" }) });
   for (const k of ["rebuild", "restart", "stop"]) app.fetch.on(`POST /stack/${k}`, { status: 202, json: { ok: true, action: k } });
   await press("Rebuild");
-  assert.match(screen.getByRole("dialog", { name: "Rebuild the stack?" }).textContent ?? "", /images are rebuilt first/i);
+  const rebuild = screen.getByRole("dialog", { name: "Rebuild the stack?" }).textContent ?? "";
+  assert.match(rebuild, /installed app downloads every published image again/i);
+  assert.match(rebuild, /checkout rebuilds the images from its code/i);
+  assert.doesNotMatch(rebuild, /This runs docker compose/i);
   await confirm("Cancel");
   assert.equal(app.fetch.callsTo("POST /stack/rebuild").length, 0);
   await press("Rebuild"); await confirm("Rebuild");

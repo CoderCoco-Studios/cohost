@@ -42,7 +42,7 @@ function useTileReads(): Pick<TileInputs, "viewers" | "workingMemoryEvents"> {
     void api.get<{ viewers?: unknown[] }>("/viewers", { token: access.getToken("control") ?? "" }).then((r) => {
       if (live) setReads((x) => ({ ...x, viewers: r.ok ? (r.data?.viewers?.length ?? 0) : r.status === 401 ? "locked" : "failed" }));
     });
-    void api.get<{ keys?: Record<string, { value?: unknown }> }>("/config/brain").then((r) => {
+    void api.get<{ keys?: Record<string, { value?: unknown }> }>("/config/brain.working_memory_events").then((r) => {
       const v = r.ok ? r.data?.keys?.working_memory_events?.value : undefined;
       if (live && typeof v === "number") setReads((x) => ({ ...x, workingMemoryEvents: v }));
     });

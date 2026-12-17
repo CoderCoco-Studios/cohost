@@ -485,7 +485,7 @@ fn recovery_stop(
     };
     let config = factory();
     let given = config.env.clone();
-    let env = given.unwrap_or_else(|| lossy_env(std::env::vars_os()));
+    let env = given.unwrap_or_else(crate::programs::process_host_env);
     let (data, key) = (loc.data_dir.clone(), loc.key_file.clone());
     let ctx = StackContext {
         layout: loc.layout.clone(),

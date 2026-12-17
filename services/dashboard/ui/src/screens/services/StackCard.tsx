@@ -12,8 +12,8 @@ import { KIND_LABEL, MAINTENANCE, MEMORY_RUNNING, STARTED, blockReason, healthyS
 import { Since } from "./Since";
 
 const ASK: Record<StackActionKind, Ask> = {
-  launch: { title: "Launch the stack?", body: "This runs docker compose up --build: the service images are rebuilt first from the current code (an unchanged image is a quick cache hit, changed code takes minutes), then it waits for every service to be ready.", confirm: "Launch" },
-  rebuild: { title: "Rebuild the stack?", body: "This runs docker compose up --build: the service images are rebuilt first from the current code (many minutes when the code changed), then the stack is brought up.", confirm: "Rebuild" },
+  launch: { title: "Launch the stack?", body: "This starts every service with Docker Compose. An installed app downloads the published images it does not have yet, which can take a long time on a first launch. A checkout builds the images from its code first (an unchanged image is a quick cache hit, changed code takes minutes). Then it waits for every service to be ready.", confirm: "Launch" },
+  rebuild: { title: "Rebuild the stack?", body: "An installed app downloads every published image again. A checkout rebuilds the images from its code (many minutes when the code changed). Then the stack is brought up.", confirm: "Rebuild" },
   restart: { title: "Restart every running service?", body: "Each running application service restarts in its default mode. Redis and Postgres are left alone.", confirm: "Restart all" },
   stop: { title: "Stop the whole stack?", body: "Every container stops, Redis and Postgres included. Containers, networks and volumes are kept.", confirm: "Stop stack", danger: true },
   consolidate: { title: "Run the consolidation pass?", body: "The viewer-note consolidation pass runs now and can take up to 30 minutes.", confirm: "Run consolidation pass" },

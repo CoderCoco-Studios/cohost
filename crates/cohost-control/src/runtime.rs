@@ -7,7 +7,7 @@ use crate::compose::{
 };
 use crate::controller::{Runtime, RuntimeResult, StartOptions};
 use crate::exec::{Exec, ExecOptions};
-use crate::logs_dir::{ensure_logs_dir, ensure_memory_dir, stderr_warn};
+use crate::logs_dir::{ensure_memory_dir, ensure_mounted_dirs, stderr_warn};
 use crate::manifest::{ServiceDef, find_in, service_manifest};
 use crate::process::AbortOnDrop;
 use crate::provision::{OneShot, Provisioner};
@@ -116,7 +116,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Comp
 
     fn ensure_logs(&self) {
         let warn = self.warn.clone();
-        ensure_logs_dir(&self.data_dir, &move |m| warn(m));
+        ensure_mounted_dirs(&self.data_dir, &move |m| warn(m));
     }
 
     /// Runs a built command, or returns why it could not be built.

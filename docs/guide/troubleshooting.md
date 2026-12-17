@@ -115,7 +115,12 @@ The dashboard starts in recovery mode with the cause `missing key`, naming the k
 ### Launch fails while it reads Pulling images
 
 - **Cause:** the installed app downloads cohost's images of its own version (`ghcr.io/codercoco-studios/cohost-<service>:<version>`) before it starts the stack, and a download failed, usually the network. The **Stack** card shows what Docker said.
-- **Fix:** check your connection and disk space, then press **Launch** again. The images it already has are kept.
+- **Fix:** check your connection and disk space, then press **Launch** again. The images it already has are kept, and a download that was cut off carries on from where it stopped. The download may run for up to 6 hours before cohost gives up on it.
+
+### Launch fails saying a port is already in use
+
+- **Cause:** the stack publishes its own Redis, [Postgres](../start/glossary.md#postgres), [Ollama](../start/glossary.md#ollama) and speech servers on fixed ports of your machine (6379, 5432, 11434, 8880 and 8000), and another program already listens on one of them. The most common is an Ollama you installed on the machine itself, on 11434. The **Stack** card names the port.
+- **Fix:** stop the other program (for a host Ollama, `sudo systemctl stop ollama`, and `sudo systemctl disable ollama` to keep it off), then press **Launch** again. cohost runs its own copy of each of these, so it does not need yours.
 
 ### Every Docker action refuses, naming a `.env` file
 

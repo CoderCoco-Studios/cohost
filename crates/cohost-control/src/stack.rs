@@ -142,6 +142,10 @@ pub const VERSION_LABEL: &str = "dev.codercoco.cohost.version";
 /// the environment as a JSON array of `NAME=value` entries.
 pub const INSPECT_FORMAT: &str = "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{json (index .Config.Labels \"dev.codercoco.cohost.version\")}} {{json .Config.Env}}";
 
+/// The `image inspect` format of CTRL-STACK-070: an image's id and the cohost version its label states.
+pub const IMAGE_VERSION_FORMAT: &str =
+    "{{.Id}} {{index .Config.Labels \"dev.codercoco.cohost.version\"}}";
+
 pub(crate) fn is_container_id(s: &str) -> bool {
     (12..=64).contains(&s.len())
         && s.bytes()
@@ -843,6 +847,9 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
                 .filter(|c| is_long_running(c) && !is_ready(c))
                 .collect();
             if not_ready.is_empty() {
+                if !checkout {
+                    self.remove_other_versions().await;
+                }
                 let services = st.services.clone();
                 return self.with_one_shot_warnings(
                     StackResult {
@@ -876,6 +883,96 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
             }
             self.clock.sleep(POLL_INTERVAL_MS).await;
         }
+    }
+
+    /// What an update leaves behind, removed once an install's launch has every service ready: the local images labelled with another
+    /// cohost version, without `--force` so that Docker keeps one a container still uses, and the runtime copies of other versions.
+    /// An image with no version label is never named. Nothing here changes the launch's result: a failure is a warning, and a
+    /// refused `image rm` is not even that.
+    // @spec CTRL-STACK-070, CTRL-STACK-071
+    async fn remove_other_versions(&self) {
+        let version = self.runtime.builder.version().to_string();
+        if let Err(detail) = self.remove_other_images(&version).await {
+            (self.warn)(&format!(
+                "the images of other cohost versions were not removed: {detail}"
+            ));
+        }
+        let Some(runtime) = self.cwd.parent() else {
+            return;
+        };
+        let Ok(entries) = std::fs::read_dir(runtime) else {
+            return;
+        };
+        for entry in entries.flatten() {
+            let name = entry.file_name();
+            let other = name != *version && name != *"checkout";
+            // A link is not followed: only a directory of the folder itself is a runtime copy.
+            if other
+                && entry.file_type().is_ok_and(|t| t.is_dir())
+                && let Err(e) = std::fs::remove_dir_all(entry.path())
+            {
+                (self.warn)(&format!(
+                    "the runtime copy {} was not removed: {e}",
+                    entry.path().display()
+                ));
+            }
+        }
+    }
+
+    async fn remove_other_images(&self, version: &str) -> Result<(), String> {
+        let docker = self.runtime.builder.docker().await?;
+        let run = async |args: Vec<String>| {
+            let opts = ExecOptions {
+                env: docker.env.clone(),
+                cwd: self.cwd.clone(),
+                timeout_ms: Some(REMOVE_TIMEOUT_MS),
+                ..Default::default()
+            };
+            self.exec
+                .exec(&docker.bin, &args, &opts)
+                .await
+                .map(|o| o.stdout)
+                .map_err(|e| exec_detail(&e))
+        };
+        let filter = format!("label={VERSION_LABEL}");
+        let listed = run(
+            ["image", "ls", "--quiet", "--no-trunc", "--filter", &filter]
+                .map(String::from)
+                .to_vec(),
+        )
+        .await?;
+        let mut ids: Vec<&str> = Vec::new();
+        for id in listed.split('\n').map(str::trim) {
+            if !id.is_empty() && !ids.contains(&id) {
+                ids.push(id);
+            }
+        }
+        if ids.is_empty() {
+            return Ok(());
+        }
+        let mut inspect: Vec<String> = ["image", "inspect", "--format", IMAGE_VERSION_FORMAT]
+            .map(String::from)
+            .to_vec();
+        inspect.extend(ids.iter().map(|i| i.to_string()));
+        let labels = run(inspect).await?;
+        let mut rm: Vec<String> = ["image", "rm"].map(String::from).to_vec();
+        for line in labels.split('\n') {
+            // Only an id the listing gave is ever removed, and only with a label that names another version.
+            if let Some((id, label)) = line.trim().split_once(' ')
+                && ids.contains(&id)
+                && !label.is_empty()
+                && label != "<no value>"
+                && label != version
+                && !rm.iter().any(|x| x == id)
+            {
+                rm.push(id.to_string());
+            }
+        }
+        if rm.len() > 2 {
+            // Docker refuses an image a container uses and removes the rest: its failure is the expected case.
+            let _ = run(rm).await;
+        }
+        Ok(())
     }
 
     /// The viewer-note one-shot through the per-unit runtime, which already runs the same docker binary and cwd.

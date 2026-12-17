@@ -30,7 +30,7 @@ impl Opener for Machine {
 }
 
 // @spec DSRV-LOC-007, DSRV-LOC-021, DSRV-LOC-022, DSRV-ORD-001, DSRV-LAY-002, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-015
-// @spec DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011, DESK-LAY-001, DESK-LAY-002, DESK-PROC-001, DESK-PROC-019, DESK-PROC-022, DESK-PROC-023
+// @spec DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011, DESK-LAY-001, DESK-LAY-002, DESK-PROC-001, DESK-PROC-019, DESK-PROC-022, DESK-PROC-023, DESK-PROC-025
 fn main() {
     let args = process_args();
     cohost_dashboard::locations::arm_process_defaults_binary_main_only();
@@ -43,6 +43,10 @@ fn main() {
             std::process::exit(1);
         }
     };
+    // The unpacked folders of earlier builds go on a thread of their own, which nothing waits for (DESK-PROC-025).
+    cohost_dashboard::programs::remove_stale_unpacked(
+        cohost_dashboard::logging::warn_to_process_log,
+    );
     // With the window layer the toolkit owns this (the main) thread and the closure runs on another; without it the closure runs here.
     let status = cohost_desktop::run_with_window_layer(move |window| {
         let runtime = match tokio::runtime::Builder::new_multi_thread()

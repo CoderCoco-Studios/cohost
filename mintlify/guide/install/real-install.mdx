@@ -114,7 +114,7 @@ With `XDG_DATA_HOME` set, move it to `cohost` under that folder instead. Then st
 
 To update, download a newer release's AppImage from the [latest release](https://github.com/CoderCoco-Studios/cohost/releases/latest), make it executable as in step 1, close the running app and start the new file. Your data folder, settings and credentials carry over as they are.
 
-The stack keeps running when the app closes, so after an update its containers are still those of the earlier version. The **Stack** card on the Services screen says so, for example: "The stack runs cohost version 0.1.0; this app is 0.2.0. Launch brings it to 0.2.0.", with a **Launch** button. Press it: Launch pulls the new version's images and recreates the containers on them. Until you do, nothing is recreated; the earlier stack runs as it is.
+The stack keeps running when the app closes, so after an update its containers are still those of the earlier version. The **Stack** card on the Services screen says so, for example: "The stack runs cohost version 0.1.0; this app is 0.2.0. Launch brings it to 0.2.0.", with a **Launch** button. Press it: Launch pulls the new version's images and recreates the containers on them. Once every service is ready, Launch also removes the earlier versions' cohost images from Docker, and at its next start the app removes the folder an earlier AppImage unpacked itself to, so updates do not pile up on your disk. Images that cohost did not make are left alone. Until you do, nothing is recreated; the earlier stack runs as it is.
 
 ## How you know it worked
 

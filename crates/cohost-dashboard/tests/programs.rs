@@ -109,3 +109,59 @@ fn without_appdir_the_host_environment_is_the_process_environment() {
     empty.insert("APPDIR".into(), String::new());
     assert_eq!(cohost_dashboard::programs::host_env(empty.clone()), empty);
 }
+
+fn unpacked(parent: &std::path::Path, hex: char, with_app: bool) -> std::path::PathBuf {
+    let dir = parent.join(format!("appimage_extracted_{}", hex.to_string().repeat(32)));
+    std::fs::create_dir_all(dir.join("usr/bin")).unwrap();
+    if with_app {
+        std::fs::write(dir.join("usr/bin/cohost"), "x").unwrap();
+    }
+    dir
+}
+
+// @spec DESK-PROC-025
+#[test]
+fn the_stale_unpacked_folders_are_the_users_idle_cohost_ones_beside_its_own() {
+    use cohost_dashboard::programs::stale_unpacked;
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let t = tmp.path();
+    let own = unpacked(t, 'a', true);
+    let stale = unpacked(t, 'b', true);
+    let running = unpacked(t, 'c', true);
+    let stranger = unpacked(t, 'd', false);
+    let misnamed = t.join("appimage_extracted_short");
+    std::fs::create_dir_all(misnamed.join("usr/bin")).unwrap();
+    std::fs::write(misnamed.join("usr/bin/cohost"), "x").unwrap();
+    let upper = t.join(format!("appimage_extracted_{}", "E".repeat(32)));
+    std::fs::create_dir_all(upper.join("usr/bin")).unwrap();
+    std::fs::write(upper.join("usr/bin/cohost"), "x").unwrap();
+    std::os::unix::fs::symlink(
+        &stale,
+        t.join(format!("appimage_extracted_{}", "f".repeat(32))),
+    )
+    .unwrap();
+    let uid = std::fs::metadata(t).unwrap().uid();
+    let exes = vec![running.join("usr/bin/cohost"), "/usr/bin/bash".into()];
+    assert_eq!(stale_unpacked(&own, uid, &exes), vec![stale.clone()]);
+    // A trailing slash names the same folder; another user's folders are not this user's to remove.
+    let slashed = std::path::PathBuf::from(format!("{}/", own.display()));
+    assert_eq!(stale_unpacked(&slashed, uid, &exes), vec![stale]);
+    assert!(stale_unpacked(&own, uid + 1, &exes).is_empty());
+    let _ = stranger;
+}
+
+// @spec DESK-PROC-025
+#[test]
+fn an_appdir_that_is_no_unpacked_folder_names_nothing_stale() {
+    use cohost_dashboard::programs::stale_unpacked;
+    use std::os::unix::fs::MetadataExt;
+    let tmp = tempfile::tempdir().unwrap();
+    let t = tmp.path();
+    let _other = unpacked(t, 'b', true);
+    let mounted = t.join(".mount_cohostAbCdEf");
+    std::fs::create_dir_all(&mounted).unwrap();
+    let uid = std::fs::metadata(t).unwrap().uid();
+    assert!(stale_unpacked(&mounted, uid, &[]).is_empty());
+    assert!(stale_unpacked(std::path::Path::new(""), uid, &[]).is_empty());
+}

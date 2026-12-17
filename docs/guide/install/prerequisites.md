@@ -1,6 +1,6 @@
 ---
 title: What you need
-description: The computer, operating system, the two things cohost needs installed beside it, Docker and the NVIDIA container toolkit, and the optional accounts; and what a development checkout adds.
+description: The computer, operating system, what cohost needs installed beside it (Docker, the NVIDIA container toolkit and two graphics libraries), and the optional accounts; and what a development checkout adds.
 track: simple
 ---
 
@@ -33,6 +33,7 @@ Beside it, your machine needs these, which you install yourself, once:
 | --- | --- |
 | [Docker](../../start/glossary.md#docker) with the Compose plugin | Almost every cohost service runs in a container. Docker runs them and [Docker Compose](../../start/glossary.md#docker-compose) starts the whole set. Install Docker Engine with the Compose plugin by [Docker's own instructions](https://docs.docker.com/engine/install/), and add your user to the `docker` group (then log out and back in) so cohost can run Docker without `sudo`. On WSL2 you can use Docker Desktop for Windows with its WSL integration turned on for your distribution, or Docker installed inside the distribution. |
 | The NVIDIA driver and container toolkit | Only if you have an NVIDIA GPU: the driver runs the card and the [NVIDIA Container Toolkit](https://docs.nvidia.com/datacenter/cloud-native/container-toolkit/latest/install-guide.html) lets containers use it. |
+| The graphics libraries `libEGL.so.1` and `libGLESv2.so.2` | The app's window is drawn through your machine's own graphics driver, so the AppImage leaves these two libraries to the host, and the app does not start without them. A desktop installation already has them. A fresh WSL distribution or a server may not: on Ubuntu, `sudo apt install libegl1 libgles2` installs both. |
 
 ## From a development checkout
 

@@ -561,7 +561,7 @@ pub(crate) async fn start_in(
         None => None,
         Some(config) => {
             let given = config.env.clone();
-            let env = given.unwrap_or_else(|| crate::stack::lossy_env(std::env::vars_os()));
+            let env = given.unwrap_or_else(crate::programs::process_host_env);
             let ctx = StackContext {
                 layout: layout.clone(),
                 read: crate::stack::read_of(store.clone()),

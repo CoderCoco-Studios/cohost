@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::ffi::CString;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::process::CommandExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 /// The arguments after the program's name, lossily as text.
@@ -67,6 +68,90 @@ pub fn host_env(env: BTreeMap<String, String>) -> BTreeMap<String, String> {
 /// The host environment of this process (DSRV-PROC-016, DSRV-STK-009): its variables, lossily as text, through [`host_env`].
 pub fn process_host_env() -> BTreeMap<String, String> {
     host_env(crate::stack::lossy_env(std::env::vars_os()))
+}
+
+/// True when `name` is the name an AppImage gives the folder it unpacks itself to: `appimage_extracted_` and 32 lowercase hex digits.
+fn is_unpacked_name(name: &std::ffi::OsStr) -> bool {
+    name.to_str()
+        .and_then(|n| n.strip_prefix("appimage_extracted_"))
+        .is_some_and(|hex| {
+            hex.len() == 32 && hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        })
+}
+
+/// The unpacked folders of earlier builds beside `appdir` (DESK-PROC-025): where `appdir` is itself an unpacked AppImage folder, the
+/// other entries of its parent that have such a name, are directories and not links, belong to `uid`, contain `usr/bin/cohost` and
+/// hold none of `running`, the executables of the running processes. Sorted by path.
+// @spec DESK-PROC-025
+pub fn stale_unpacked(appdir: &Path, uid: u32, running: &[PathBuf]) -> Vec<PathBuf> {
+    use std::os::unix::fs::MetadataExt;
+    let (Some(own), Some(parent)) = (appdir.file_name(), appdir.parent()) else {
+        return Vec::new();
+    };
+    if !is_unpacked_name(own) {
+        return Vec::new();
+    }
+    let Ok(entries) = std::fs::read_dir(parent) else {
+        return Vec::new();
+    };
+    let mut stale: Vec<PathBuf> = entries
+        .flatten()
+        .filter(|e| e.file_name() != own && is_unpacked_name(&e.file_name()))
+        .map(|e| e.path())
+        .filter(|p| {
+            std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() && m.uid() == uid)
+                && std::fs::symlink_metadata(p.join("usr/bin/cohost")).is_ok_and(|m| m.is_file())
+                && !running.iter().any(|exe| exe.starts_with(p))
+        })
+        .collect();
+    stale.sort();
+    stale
+}
+
+/// The executable of every running process this process may see, from `/proc`.
+fn running_executables() -> Vec<PathBuf> {
+    let Ok(entries) = std::fs::read_dir("/proc") else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|e| {
+            e.file_name()
+                .to_string_lossy()
+                .bytes()
+                .all(|b| b.is_ascii_digit())
+        })
+        .filter_map(|e| std::fs::read_link(e.path().join("exe")).ok())
+        .collect()
+}
+
+/// Removes the unpacked folders of earlier builds (DESK-PROC-025) on a thread of its own, which the caller does not wait for, and
+/// gives each folder it could not remove to `warn`. A test run, and a process that is not armed, removes nothing.
+// @spec DESK-PROC-025
+pub fn remove_stale_unpacked(warn: impl Fn(&str) + Send + 'static) {
+    if !crate::locations::armed() || crate::start::process_is_test_run() {
+        return;
+    }
+    let Some(appdir) = std::env::var_os("APPDIR").filter(|a| !a.is_empty()) else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("unpacked-cleanup".into())
+        .spawn(move || {
+            // SAFETY: `getuid` has no preconditions.
+            let uid = unsafe { libc::getuid() };
+            // A trailing slash is not a component, so the folder's name is read the same with one.
+            let appdir: PathBuf = Path::new(&appdir).components().collect();
+            for dir in stale_unpacked(&appdir, uid, &running_executables()) {
+                if let Err(e) = std::fs::remove_dir_all(&dir) {
+                    warn(&format!(
+                        "the unpacked folder {} of an earlier build was not removed: {e}",
+                        dir.display()
+                    ));
+                }
+            }
+        });
+    drop(spawned);
 }
 
 /// Starts `program` with `address` as its one argument, with the host environment (DSRV-PROC-016), in its own process group with its input and output discarded, and does not wait

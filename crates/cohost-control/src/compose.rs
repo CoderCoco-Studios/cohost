@@ -586,6 +586,11 @@ impl<E: Exec, S: StackReader> ComposeBuilder<E, S> {
     }
 
     /// Whether the builder serves the checkout layout, which builds the application images from the working tree (CTRL-STACK-064).
+    /// The app's version, which names the installed runtime copy and labels every cohost image.
+    pub fn version(&self) -> &str {
+        &self.version
+    }
+
     pub fn checkout(&self) -> bool {
         self.files.checkout.is_some()
     }

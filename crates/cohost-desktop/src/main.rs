@@ -30,8 +30,10 @@ impl Opener for Machine {
 }
 
 // @spec DSRV-LOC-007, DSRV-LOC-021, DSRV-LOC-022, DSRV-ORD-001, DSRV-LAY-002, DSRV-RTE-040, DSRV-RTE-041, DSRV-LOC-004, DSRV-LOC-015
-// @spec DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011, DESK-LAY-001, DESK-LAY-002, DESK-PROC-001, DESK-PROC-019, DESK-PROC-022, DESK-PROC-023, DESK-PROC-025
+// @spec DSRV-PROC-002, DSRV-PROC-003, DSRV-PROC-004, DSRV-PROC-009, DSRV-PROC-011, DESK-LAY-001, DESK-LAY-002, DESK-PROC-001, DESK-PROC-019, DESK-PROC-022, DESK-PROC-023, DESK-PROC-025, DESK-PROC-026
 fn main() {
+    // SAFETY: the first statement of `main`: this process has one thread, so nothing else touches the environment (DESK-PROC-026).
+    unsafe { cohost_dashboard::programs::set_wsl_graphics_defaults_first_in_main() };
     let args = process_args();
     cohost_dashboard::locations::arm_process_defaults_binary_main_only();
     // A `COHOST_APP_ROOT` that names no directory ends the start before the port is probed, the store opened or a listener bound

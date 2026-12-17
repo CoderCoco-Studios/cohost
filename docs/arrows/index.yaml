@@ -555,7 +555,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "261 specs: 254 [x], 7 [ ], 0 [D]. Open besides the manual checks: DEPLOY-HOST-008 (the full list of host libraries). Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The edge workflow and `edge:publish` are built. The hand-started release workflow and its tasks are built; a real release run is the owner's to start."
+    next: "261 specs: 255 [x], 6 [ ], 0 [D]. Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The edge workflow and `edge:publish` are built. The hand-started release workflow and its tasks are built; a real release run is the owner's to start."
     drift: null
 
   docs-site:
@@ -603,7 +603,7 @@ arrows:
     blocks: [deployment]
     blockedBy: [dashboard-server, dashboard/server, dashboard/host, dashboard/shell]
     detail: desktop-app.md
-    next: "99 specs: 91 [x], 7 [ ], 1 [D]. Open besides the earlier gaps: DESK-PROC-026 with DESK-BLD-022 and -028 (the WSL graphics settings move into the app) and DESK-BLD-031 (the window smoke). The AppImage bundles GStreamer's plugins and points GStreamer at them alone, so the window plays audio (DESK-BLD-030). The edge-build task `app:edge` is built. The installed-app specs (docs/decisions/installed-app.md) are implemented: `app:bundle` and `app:bundle:check` build and check the installed AppImage. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007). The window's content security policy comes from the dashboard server's header (DESK-WV-003, DASH-SRV-HTTP-025). Deferred: DESK-BLD-008, build output under build/."
+    next: "99 specs: 95 [x], 3 [ ], 1 [D]. The AppImage bundles GStreamer's plugins and points GStreamer at them alone, so the window plays audio (DESK-BLD-030). The edge-build task `app:edge` is built. The installed-app specs (docs/decisions/installed-app.md) are implemented: `app:bundle` and `app:bundle:check` build and check the installed AppImage. Built for #365: the library crate crates/cohost-desktop, the binary `cohost`, the Tauri window layer behind the cargo feature `window`, the container build and the tasks `app` and `app:build`. Open: the window layer's own lines until an owner run on a display (DESK-LAY-006, DESK-PROC-007, DESK-WV-007). The window's content security policy comes from the dashboard server's header (DESK-WV-003, DASH-SRV-HTTP-025). Deferred: DESK-BLD-008, build output under build/."
     drift: null
 
   settings-store:

@@ -70,6 +70,47 @@ pub fn process_host_env() -> BTreeMap<String, String> {
     host_env(crate::stack::lossy_env(std::env::vars_os()))
 }
 
+/// The graphics settings the app gives itself inside WSL (DESK-PROC-026), as the variables to set: with `wsl` (`WSL_DISTRO_NAME`)
+/// not empty, `GALLIUM_DRIVER=d3d12`, so that the webview renders on the GPU, and `GDK_BACKEND=x11`, so that WSLg frames the
+/// window, each only where the owner's value (`gallium`, `gdk`) is unset or empty. Outside WSL, none.
+// @spec DESK-PROC-026
+pub fn wsl_graphics_defaults(
+    wsl: Option<&str>,
+    gallium: Option<&str>,
+    gdk: Option<&str>,
+) -> Vec<(&'static str, &'static str)> {
+    if wsl.is_none_or(str::is_empty) {
+        return Vec::new();
+    }
+    [
+        ("GALLIUM_DRIVER", "d3d12", gallium),
+        ("GDK_BACKEND", "x11", gdk),
+    ]
+    .into_iter()
+    .filter(|(_, _, given)| given.is_none_or(str::is_empty))
+    .map(|(name, value, _)| (name, value))
+    .collect()
+}
+
+/// Sets the graphics defaults of [`wsl_graphics_defaults`] in this process's environment.
+///
+/// # Safety
+/// The caller is `main` of the app's binary, at its first statement: no other thread exists yet, so nothing reads or writes the
+/// environment while it changes.
+// @spec DESK-PROC-026
+pub unsafe fn set_wsl_graphics_defaults_first_in_main() {
+    let read = |name: &str| std::env::var_os(name).map(|v| v.to_string_lossy().into_owned());
+    let (wsl, gallium, gdk) = (
+        read("WSL_DISTRO_NAME"),
+        read("GALLIUM_DRIVER"),
+        read("GDK_BACKEND"),
+    );
+    for (name, value) in wsl_graphics_defaults(wsl.as_deref(), gallium.as_deref(), gdk.as_deref()) {
+        // SAFETY: the caller's contract: this process has one thread.
+        unsafe { std::env::set_var(name, value) };
+    }
+}
+
 /// True when `name` is the name an AppImage gives the folder it unpacks itself to: `appimage_extracted_` and 32 lowercase hex digits.
 fn is_unpacked_name(name: &std::ffi::OsStr) -> bool {
     name.to_str()

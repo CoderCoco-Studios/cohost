@@ -10,7 +10,7 @@ use crate::controller::{
 };
 use crate::exec::{Exec, ExecError, ExecOptions, OnOutput, OutputStream};
 use crate::lines::{LineSplitter, SplitLine};
-use crate::logs_dir::ensure_logs_dir;
+use crate::logs_dir::ensure_mounted_dirs;
 use crate::manifest::{ServiceDef, service_manifest};
 use crate::provision::BoxFuture;
 use crate::runtime::{ComposeRuntime, ComposeRuntimeOptions};
@@ -129,6 +129,8 @@ pub struct StackResult {
 pub const ONE_SHOTS: [&str; 4] = ["models", "consolidate", "reembed", "reflect"];
 
 pub const LAUNCH_TIMEOUT_MS: u64 = 30 * 60_000;
+/// The limit of an install's image pull (CTRL-STACK-065): a first install downloads several gigabytes.
+pub const PULL_TIMEOUT_MS: u64 = 6 * 60 * 60_000;
 pub const READY_TIMEOUT_MS: u64 = 180_000;
 pub const POLL_INTERVAL_MS: u64 = 2000;
 pub const REMOVE_TIMEOUT_MS: u64 = 120_000;
@@ -141,6 +143,41 @@ pub const VERSION_LABEL: &str = "dev.codercoco.cohost.version";
 /// One line per container: Compose service, restart count, the version label as a JSON string (empty when the image has none) and
 /// the environment as a JSON array of `NAME=value` entries.
 pub const INSPECT_FORMAT: &str = "{{index .Config.Labels \"com.docker.compose.service\"}} {{.RestartCount}} {{json (index .Config.Labels \"dev.codercoco.cohost.version\")}} {{json .Config.Env}}";
+
+/// The detail of a pull its timeout ended (CTRL-STACK-065).
+pub const PULL_TIMEOUT_DETAIL: &str = "the images did not finish downloading in 6 hours; press Launch again and the download carries on from the layers it already has";
+
+/// The port in `text` when it is Docker saying a host port is taken: `Bind for <address>:<port> failed: port is already allocated`
+/// or `<address>:<port>: bind: address already in use`.
+fn taken_port(text: &str) -> Option<&str> {
+    let digits_before = |end: usize| {
+        let head = &text[..end];
+        let start = head
+            .rfind(|c: char| !c.is_ascii_digit())
+            .map_or(0, |i| i + 1);
+        (start < end && head[..start].ends_with(':')).then(|| &head[start..end])
+    };
+    let allocated = text
+        .find(" failed: port is already allocated")
+        .filter(|end| text[..*end].contains("Bind for "));
+    let in_use = text.find(": bind: address already in use");
+    match (allocated, in_use) {
+        (Some(a), Some(b)) => digits_before(a.min(b)),
+        (Some(end), None) | (None, Some(end)) => digits_before(end),
+        (None, None) => None,
+    }
+}
+
+/// `detail` led by the port and what to do when it says a host port is taken (CTRL-STACK-072); otherwise `detail` as it is.
+// @spec CTRL-STACK-072
+fn taken_port_detail(detail: &str) -> String {
+    match taken_port(detail) {
+        Some(port) => format!(
+            "port {port} on this machine is already in use, so a cohost container cannot start; stop the program that uses it and press Launch again. Docker said: {detail}"
+        ),
+        None => detail.to_string(),
+    }
+}
 
 /// The `image inspect` format of CTRL-STACK-070: an image's id and the cohost version its label states.
 pub const IMAGE_VERSION_FORMAT: &str =
@@ -685,6 +722,13 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
         args: &[&str],
         plan: &StartPlan,
     ) -> Result<(), String> {
+        // CTRL-STACK-065: the pull's limit is its own; an `up` keeps the launch's.
+        let pull = args.contains(&"pull");
+        let timeout_ms = if pull {
+            PULL_TIMEOUT_MS
+        } else {
+            LAUNCH_TIMEOUT_MS
+        };
         // One splitter per stream: a partial line of standard output is never joined to one of standard error.
         let state = Arc::new(Mutex::new(UpState::default()));
         let on_output = self.on_output.clone();
@@ -731,7 +775,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
             }
         });
         let ran = self
-            .compose(args, LAUNCH_TIMEOUT_MS, Some(plan), Some(exec_output))
+            .compose(args, timeout_ms, Some(plan), Some(exec_output))
             .await;
         for stream in [OutputStream::Stdout, OutputStream::Stderr] {
             let rest = {
@@ -746,6 +790,9 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
             }
         }
         if let Err(f) = ran {
+            if pull && f.err.as_ref().is_some_and(|e| e.killed) {
+                return Err(PULL_TIMEOUT_DETAIL.into());
+            }
             // Compose ends a failed build with its error object; the line that says why is the last of its message.
             let (last_error, last_text) = {
                 let st = state.lock().unwrap_or_else(|e| e.into_inner());
@@ -764,7 +811,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
                 .into_iter()
                 .find(|t| !t.is_empty())
                 .unwrap_or_default();
-            return Err(slice_utf16(&detail, 500));
+            return Err(slice_utf16(&taken_port_detail(&detail), 500));
         }
         Ok(())
     }
@@ -813,7 +860,7 @@ impl<E: Exec + Clone + Send + Sync + 'static, S: StackReader + Send + Sync> Stac
         }
         self.phase(kind, "compose-build");
         let warn = self.warn.clone();
-        ensure_logs_dir(&self.data_dir, &move |m| warn(m)); // CTRL-RUNTIME-016
+        ensure_mounted_dirs(&self.data_dir, &move |m| warn(m)); // CTRL-RUNTIME-016
         // CTRL-STACK-002: a checkout builds on every launch; an install builds only on a rebuild (the engines).
         let mut up = vec!["--progress", "json", "up", "-d"];
         if checkout || kind == StackActionKind::Rebuild {

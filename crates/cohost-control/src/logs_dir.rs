@@ -1,4 +1,4 @@
-//! The directories in the data folder that the control plane creates itself, so they belong to its user: `logs` before a Compose
+//! The directories in the data folder that the control plane creates itself, so they belong to its user: the folders the containers mount before a Compose
 //! command that can create a container (CTRL-RUNTIME-016) and `memory` before the `reflect` one-shot (CTRL-STACK-061).
 
 use crate::util::errno_name;
@@ -9,18 +9,24 @@ pub fn stderr_warn(msg: &str) {
     eprintln!("warning: {msg}");
 }
 
-/// Creates `logs` in the data folder `data` (`mkdir -p`, as the user running the control plane) so the directory the
-/// `${COHOST_DATA_DIR}/logs` bind mount names is the owner's and not made by Compose as root. A failure is a warning: the command
+/// The folders under the data folder that a `${COHOST_DATA_DIR}/<name>` bind mount names and Compose would create when missing.
+pub const MOUNTED_DIRS: [&str; 4] = ["logs", "chat", "avatar", "mouth/outputs"];
+
+/// Creates each of [`MOUNTED_DIRS`] in the data folder `data` (`mkdir -p`, as the user running the control plane), so that the
+/// directory a bind mount names is the owner's and not made by the Docker daemon as root: the owner of a folder can remove what a
+/// container, which runs as root, wrote in it. A failure is a warning for that folder: the others are still made and the command
 /// still runs.
 // @spec CTRL-RUNTIME-016
-pub fn ensure_logs_dir(data: &Path, warn: &dyn Fn(&str)) {
-    let dir = data.join("logs");
-    if let Err(e) = std::fs::create_dir_all(&dir) {
-        warn(&format!(
-            "cannot create {} ({}); Compose may create it as root",
-            dir.display(),
-            errno_name(&e)
-        ));
+pub fn ensure_mounted_dirs(data: &Path, warn: &dyn Fn(&str)) {
+    for name in MOUNTED_DIRS {
+        let dir = data.join(name);
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            warn(&format!(
+                "cannot create {} ({}); Compose may create it as root",
+                dir.display(),
+                errno_name(&e)
+            ));
+        }
     }
 }
 

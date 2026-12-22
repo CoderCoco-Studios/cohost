@@ -543,7 +543,7 @@ arrows:
     blocks: [dashboard/server, dashboard/host, dashboard/shell]
     blockedBy: [config, event-bus]
     detail: control-plane.md
-    next: "162 specs: 157 [x], 3 [ ], 2 [D]. Open: CTRL-STACK-065 (the pull's own time limit), CTRL-STACK-072 (a taken port named in the detail) and CTRL-RUNTIME-016 (the mounted data folders made as the owner's). The installed-app specs (docs/decisions/installed-app.md) are implemented; CTRL-STACK-015, the live launch test, runs only where a Docker daemon is reachable. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface), and `@cohost/control` holds the container healthcheck and the unit runner alone. 2 of the [x] lines are retired numbers (CTRL-RUNTIME-015, CTRL-STACK-019). Deferred: CTRL-LAT-009 and -010."
+    next: "162 specs: 160 [x], 0 [ ], 2 [D]. The installed-app specs (docs/decisions/installed-app.md) are implemented; CTRL-STACK-015, the live launch test, runs only where a Docker daemon is reachable. Implemented in crates/cohost-control, which the dashboard server links; the app is its only caller (decision: one operator surface), and `@cohost/control` holds the container healthcheck and the unit runner alone. 2 of the [x] lines are retired numbers (CTRL-RUNTIME-015, CTRL-STACK-019). Deferred: CTRL-LAT-009 and -010."
     drift: null
 
   deployment:
@@ -555,7 +555,7 @@ arrows:
     blocks: []
     blockedBy: [docs-site]
     detail: deployment.md
-    next: "261 specs: 253 [x], 8 [ ], 0 [D]. Open besides the manual checks: DEPLOY-COMPOSE-020 (mouth's outputs mount) and DEPLOY-HOST-008 (the full list of host libraries). Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The edge workflow and `edge:publish` are built. The hand-started release workflow and its tasks are built; a real release run is the owner's to start."
+    next: "261 specs: 254 [x], 7 [ ], 0 [D]. Open besides the manual checks: DEPLOY-HOST-008 (the full list of host libraries). Open: the manual Docker-host checks DEPLOY-ENG-018, -020 (#330), -034, -035, DEPLOY-COMPOSE-048 and DEPLOY-NET-006. The edge workflow and `edge:publish` are built. The hand-started release workflow and its tasks are built; a real release run is the owner's to start."
     drift: null
 
   docs-site:

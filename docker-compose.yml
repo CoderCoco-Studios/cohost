@@ -443,12 +443,15 @@ services:  # @spec DEPLOY-COMPOSE-001
 
   # The speaking half (writes her voice to the connectors' sinks). Off by default like ears: profile `mouth`. Waits for
   # redis only (the anchor's depends_on): it reaches voice by URL and covers a voice outage with its cached fallback clip.
-  # No port and no volume of its own beyond its projection, logs/ and the /run/cohost tmpfs: the clip cache lives in the container's filesystem.
+  # No port, and beyond its projection, logs/ and the /run/cohost tmpfs one mount, mouth/outputs of the data folder, where the `file`
+  # output writes; the clip cache lives in the container's filesystem.
   mouth:  # @spec DEPLOY-COMPOSE-020
     <<: *ts-service
     image: ghcr.io/codercoco-studios/cohost-mouth:${COHOST_VERSION:?COHOST_VERSION is unset; the cohost app sets it}
     volumes:
       - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/logs:/var/lib/cohost/logs
+      # The `file` output's WAV files (mouth.outputs.file.dir at its default) reach the host; the fallback clip cache beside it does not.
+      - ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/mouth/outputs:/var/lib/cohost/mouth/outputs
       - type: bind   # DEPLOY-COMPOSE-025: this unit's projection only (no credential), read-only, never created by Compose
         source: ${COHOST_DATA_DIR:?COHOST_DATA_DIR is unset; the cohost app sets it}/projections/mouth
         target: /app/config

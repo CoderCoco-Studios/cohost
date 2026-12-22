@@ -114,6 +114,8 @@ struct Opts {
     pull_output: Vec<(String, OutputStream)>,
     /// The local images that carry the version label: each id with the label's value.
     images: Vec<(&'static str, &'static str)>,
+    /// The pull is ended by its timeout.
+    pull_killed: bool,
     /// Text `image ls` prints on standard error before it fails.
     image_ls_fail: Option<String>,
 }
@@ -133,6 +135,7 @@ impl Default for Opts {
             pull_fail: None,
             pull_output: vec![],
             images: vec![],
+            pull_killed: false,
             image_ls_fail: None,
         }
     }
@@ -166,6 +169,7 @@ fn build_fake(o: &Opts) -> (Fake, Arc<Mutex<Vec<Call>>>) {
     );
     let (pull_fail, pull_output) = (o.pull_fail.clone(), o.pull_output.clone());
     let (images, image_ls_fail) = (o.images.clone(), o.image_ls_fail.clone());
+    let pull_killed = o.pull_killed;
     let script: Arc<Script> = Arc::new(move |_file, args, opts| {
         let has = |s: &str| args.iter().any(|a| a == s);
         if args.first().map(String::as_str) == Some("info") {
@@ -222,6 +226,19 @@ fn build_fake(o: &Opts) -> (Fake, Arc<Mutex<Vec<Call>>>) {
                 for (c, s) in &pull_output {
                     f(c, *s);
                 }
+            }
+            if pull_killed {
+                if let Some(f) = &opts.on_output {
+                    f(
+                        "{\"id\":\"abc\",\"text\":\"Downloading\"}\n",
+                        OutputStream::Stderr,
+                    );
+                }
+                return Err(ExecError {
+                    killed: true,
+                    signal: Some("SIGTERM".into()),
+                    ..ExecError::new("timed out")
+                });
             }
             if let Some(why) = &pull_fail {
                 if let Some(f) = &opts.on_output {
@@ -1264,7 +1281,8 @@ async fn an_installed_launch_pulls_what_is_missing_then_runs_up_without_build() 
             ]
         )
     );
-    assert_eq!(calls[1].timeout_ms, Some(30 * 60_000));
+    assert_eq!(calls[1].timeout_ms, Some(6 * 60 * 60_000));
+    assert_eq!(calls[2].timeout_ms, Some(30 * 60_000));
     assert_eq!(
         calls[2].args,
         with(
@@ -1336,7 +1354,7 @@ async fn an_installed_rebuild_pulls_every_image_again_then_builds_the_engines_wi
             ]
         )
     );
-    assert_eq!(pull.timeout_ms, Some(30 * 60_000));
+    assert_eq!(pull.timeout_ms, Some(6 * 60 * 60_000));
     let up = calls.iter().find(|c| is_up(c)).unwrap();
     assert_eq!(
         up.args,
@@ -1560,4 +1578,76 @@ async fn a_checkout_launch_removes_no_runtime_copy() {
     std::fs::create_dir_all(runtime.join("0.1.0")).unwrap();
     assert!(h.stack.launch().await.ok);
     assert!(runtime.join("0.1.0").exists());
+}
+
+// @spec CTRL-STACK-065
+#[tokio::test]
+async fn a_pull_its_timeout_ended_says_to_launch_again_and_runs_no_up() {
+    let h = harness(Opts {
+        pull_killed: true,
+        ..installed()
+    });
+    let r = h.stack.launch().await;
+    assert_eq!(
+        (r.ok, r.detail.as_deref()),
+        (
+            false,
+            Some(
+                "the images did not finish downloading in 6 hours; press Launch again and the download carries on from the layers it already has"
+            )
+        )
+    );
+    assert_eq!(kinds(&h.calls.lock().unwrap()), ["ps", "pull"]);
+}
+
+// @spec CTRL-STACK-072
+#[tokio::test]
+async fn an_up_that_fails_on_a_taken_port_leads_its_detail_with_the_port() {
+    for (said, port) in [
+        (
+            "Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint cohost-ollama-1 (0f3a): Bind for 127.0.0.1:11434 failed: port is already allocated",
+            "11434",
+        ),
+        (
+            "Error response from daemon: ports are not available: exposing port TCP 127.0.0.1:5432 -> 127.0.0.1:0: listen tcp4 127.0.0.1:5432: bind: address already in use",
+            "5432",
+        ),
+    ] {
+        let h = harness(Opts {
+            up_fail: Some(said.into()),
+            ..installed()
+        });
+        let r = h.stack.launch().await;
+        assert!(!r.ok);
+        assert_eq!(
+            r.detail.unwrap(),
+            format!(
+                "port {port} on this machine is already in use, so a cohost container cannot start; stop the program that uses it and press Launch again. Docker said: {said}"
+            )
+        );
+    }
+}
+
+// @spec CTRL-STACK-072
+#[tokio::test]
+async fn a_taken_port_detail_is_cut_to_500_units_and_another_failure_is_unchanged() {
+    let long = format!(
+        "Bind for 0.0.0.0:8000 failed: port is already allocated {}",
+        "x".repeat(600)
+    );
+    let h = harness(Opts {
+        up_fail: Some(long),
+        ..Default::default()
+    });
+    let d = h.stack.launch().await.detail.unwrap();
+    assert!(d.starts_with("port 8000 on this machine is already in use"));
+    assert_eq!(d.encode_utf16().count(), 500);
+    let h = harness(Opts {
+        up_fail: Some("no space left on device".into()),
+        ..Default::default()
+    });
+    assert_eq!(
+        h.stack.launch().await.detail.as_deref(),
+        Some("no space left on device")
+    );
 }

@@ -112,6 +112,10 @@ struct Opts {
     pull_fail: Option<String>,
     /// Chunks the pull prints, with their stream.
     pull_output: Vec<(String, OutputStream)>,
+    /// The local images that carry the version label: each id with the label's value.
+    images: Vec<(&'static str, &'static str)>,
+    /// Text `image ls` prints on standard error before it fails.
+    image_ls_fail: Option<String>,
 }
 
 impl Default for Opts {
@@ -128,6 +132,8 @@ impl Default for Opts {
             installed: false,
             pull_fail: None,
             pull_output: vec![],
+            images: vec![],
+            image_ls_fail: None,
         }
     }
 }
@@ -159,6 +165,7 @@ fn build_fake(o: &Opts) -> (Fake, Arc<Mutex<Vec<Call>>>) {
         o.nvidia.clone(),
     );
     let (pull_fail, pull_output) = (o.pull_fail.clone(), o.pull_output.clone());
+    let (images, image_ls_fail) = (o.images.clone(), o.image_ls_fail.clone());
     let script: Arc<Script> = Arc::new(move |_file, args, opts| {
         let has = |s: &str| args.iter().any(|a| a == s);
         if args.first().map(String::as_str) == Some("info") {
@@ -169,6 +176,30 @@ fn build_fake(o: &Opts) -> (Fake, Arc<Mutex<Vec<Call>>>) {
             };
             return Ok(ExecOutput {
                 stdout: r.into(),
+                stderr: String::new(),
+            });
+        }
+        if args.first().map(String::as_str) == Some("image") {
+            let stdout = match args.get(1).map(String::as_str) {
+                Some("ls") => {
+                    if let Some(why) = &image_ls_fail {
+                        return Err(ExecError {
+                            stderr: format!("{why}\n"),
+                            code: Some(1),
+                            ..ExecError::new("exit 1")
+                        });
+                    }
+                    images.iter().map(|(id, _)| format!("{id}\n")).collect()
+                }
+                Some("inspect") => images
+                    .iter()
+                    .filter(|(id, _)| args.iter().any(|a| a == id))
+                    .map(|(id, v)| format!("{id} {v}\n"))
+                    .collect(),
+                _ => String::new(),
+            };
+            return Ok(ExecOutput {
+                stdout,
                 stderr: String::new(),
             });
         }
@@ -317,7 +348,13 @@ fn is_up(c: &Call) -> bool {
 fn kinds(h: &[Call]) -> Vec<&'static str> {
     h.iter()
         .map(|c| {
-            if c.args.iter().any(|a| a == "rm") {
+            if c.args.first().map(String::as_str) == Some("image") {
+                match c.args[1].as_str() {
+                    "ls" => "image ls",
+                    "inspect" => "image inspect",
+                    _ => "image rm",
+                }
+            } else if c.args.iter().any(|a| a == "rm") {
                 "rm"
             } else if c.args.iter().any(|a| a == "pull") {
                 "pull"
@@ -1357,4 +1394,170 @@ async fn each_line_of_the_pull_reaches_the_output_callback_decoded_and_an_overlo
         .map(|e| ("launch".to_string(), e))
         .collect::<Vec<_>>()
     );
+}
+
+// ---- what an update leaves behind
+
+fn image_calls(h: &[Call]) -> Vec<Vec<String>> {
+    h.iter()
+        .filter(|c| c.args.first().map(String::as_str) == Some("image"))
+        .map(|c| c.args.clone())
+        .collect()
+}
+
+const OLD_A: &str = "sha256:1111111111111111111111111111111111111111111111111111111111111111";
+const OLD_B: &str = "sha256:2222222222222222222222222222222222222222222222222222222222222222";
+const OURS: &str = "sha256:3333333333333333333333333333333333333333333333333333333333333333";
+
+// @spec CTRL-STACK-070
+#[tokio::test]
+async fn a_ready_installed_launch_removes_the_images_labelled_with_another_version_without_force() {
+    let h = harness(Opts {
+        images: vec![
+            (OLD_A, "0.0.0-edge.1"),
+            (OURS, "0.0.0-test"),
+            (OLD_B, "0.1.0"),
+        ],
+        ..installed()
+    });
+    let r = h.stack.launch().await;
+    assert!(r.ok, "{:?}", r.detail);
+    let calls = h.calls.lock().unwrap().clone();
+    let k = kinds(&calls);
+    assert_eq!(k[k.len() - 3..], ["image ls", "image inspect", "image rm"]);
+    assert!(k.iter().position(|x| *x == "up") < k.iter().position(|x| *x == "image ls"));
+    let image = image_calls(&calls);
+    assert_eq!(
+        image[0],
+        [
+            "image",
+            "ls",
+            "--quiet",
+            "--no-trunc",
+            "--filter",
+            "label=dev.codercoco.cohost.version"
+        ]
+    );
+    assert_eq!(
+        image[1],
+        [
+            "image",
+            "inspect",
+            "--format",
+            "{{.Id}} {{index .Config.Labels \"dev.codercoco.cohost.version\"}}",
+            OLD_A,
+            OURS,
+            OLD_B
+        ]
+    );
+    assert_eq!(image[2], ["image", "rm", OLD_A, OLD_B]);
+    for c in calls.iter().filter(|c| c.args[0] == "image") {
+        assert_eq!(c.file, "docker");
+        assert_eq!(c.timeout_ms, Some(120_000));
+        assert_eq!(c.env.get("BASE").map(String::as_str), Some("1"));
+    }
+}
+
+// @spec CTRL-STACK-070
+#[tokio::test]
+async fn an_installed_rebuild_removes_them_too_and_one_listed_twice_is_named_once() {
+    let h = harness(Opts {
+        images: vec![(OLD_A, "0.0.0-edge.1"), (OLD_A, "0.0.0-edge.1")],
+        ..installed()
+    });
+    assert!(h.stack.rebuild().await.ok);
+    let image = image_calls(&h.calls.lock().unwrap());
+    assert_eq!(image.last().unwrap(), &["image", "rm", OLD_A]);
+}
+
+// @spec CTRL-STACK-070
+#[tokio::test]
+async fn nothing_is_removed_when_every_labelled_image_is_this_version_or_none_exists() {
+    let h = harness(Opts {
+        images: vec![(OURS, "0.0.0-test")],
+        ..installed()
+    });
+    assert!(h.stack.launch().await.ok);
+    let k = kinds(&h.calls.lock().unwrap())
+        .into_iter()
+        .filter(|x| x.starts_with("image"))
+        .collect::<Vec<_>>();
+    assert_eq!(k, ["image ls", "image inspect"]);
+    let h = harness(installed());
+    assert!(h.stack.launch().await.ok);
+    let k = kinds(&h.calls.lock().unwrap())
+        .into_iter()
+        .filter(|x| x.starts_with("image"))
+        .collect::<Vec<_>>();
+    assert_eq!(k, ["image ls"]);
+}
+
+// @spec CTRL-STACK-070
+#[tokio::test]
+async fn a_checkout_launch_and_a_launch_that_is_not_ready_remove_no_image() {
+    let h = harness(Opts {
+        images: vec![(OLD_A, "0.0.0-edge.1")],
+        ..Default::default()
+    });
+    assert!(h.stack.launch().await.ok);
+    assert!(image_calls(&h.calls.lock().unwrap()).is_empty());
+    let h = harness(Opts {
+        images: vec![(OLD_A, "0.0.0-edge.1")],
+        up_fail: Some("boom".into()),
+        ..installed()
+    });
+    assert!(!h.stack.launch().await.ok);
+    assert!(image_calls(&h.calls.lock().unwrap()).is_empty());
+}
+
+// @spec CTRL-STACK-070
+#[tokio::test]
+async fn a_failed_listing_or_a_refused_removal_leaves_the_launch_ok() {
+    let h = harness(Opts {
+        image_ls_fail: Some("daemon gone".into()),
+        ..installed()
+    });
+    let r = h.stack.launch().await;
+    assert!(r.ok, "{:?}", r.detail);
+    assert_eq!(image_calls(&h.calls.lock().unwrap()).len(), 1);
+    // `rm_fail` fails every command with an `rm` argument: Docker refusing an image that a container uses.
+    let h = harness(Opts {
+        images: vec![(OLD_A, "0.0.0-edge.1")],
+        rm_fail: Some("conflict: image is being used by stopped container".into()),
+        ..installed()
+    });
+    let r = h.stack.launch().await;
+    assert!(r.ok, "{:?}", r.detail);
+    assert_eq!(r.detail, None);
+}
+
+// @spec CTRL-STACK-071
+#[tokio::test]
+async fn a_ready_installed_launch_removes_the_runtime_copies_of_other_versions_and_keeps_its_own_and_the_checkout_one()
+ {
+    let h = harness(installed());
+    let runtime = h.cwd.path().join("data").join("runtime");
+    for d in ["0.0.0-edge.1/docker/stt-kyutai", "checkout", "0.1.0"] {
+        std::fs::create_dir_all(runtime.join(d)).unwrap();
+    }
+    std::fs::write(runtime.join("0.0.0-edge.1/docker-compose.yml"), "x").unwrap();
+    std::fs::write(runtime.join("a-file"), "x").unwrap();
+    assert!(h.stack.launch().await.ok);
+    let mut left: Vec<String> = std::fs::read_dir(&runtime)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, ["0.0.0-test", "a-file", "checkout"]);
+    assert!(runtime.join("0.0.0-test/docker-compose.yml").exists());
+}
+
+// @spec CTRL-STACK-071
+#[tokio::test]
+async fn a_checkout_launch_removes_no_runtime_copy() {
+    let h = harness(Opts::default());
+    let runtime = h.cwd.path().join("data").join("runtime");
+    std::fs::create_dir_all(runtime.join("0.1.0")).unwrap();
+    assert!(h.stack.launch().await.ok);
+    assert!(runtime.join("0.1.0").exists());
 }

@@ -15,7 +15,7 @@ export function boot(hash = "#body", setup: (app: TestApp) => void = () => {}, o
   app.fetch.on("GET /services/control", { json: { runtime: "compose", advanced: false, unlocked: false, owner: false } });
   app.fetch.on("POST /control", { status: 204 });
   app.fetch.on("GET /viewers", { json: { viewers: [{ key: "1", display: "Ada" }, { key: "2", display: "Bo" }] } });
-  app.fetch.on("GET /config/brain", { json: { section: "brain", etag: "e", keys: { working_memory_events: { value: 24 } } } });
+  app.fetch.on("GET /config/brain.working_memory_events", { json: { section: "brain.working_memory_events", etag: "e", keys: { working_memory_events: { value: 24 } } } });
   setup(app);
   document.head.innerHTML = `<meta name="cohost-name" content="Coco">`;
   const r = renderApp(<App />, app);

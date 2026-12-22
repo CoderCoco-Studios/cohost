@@ -64,11 +64,11 @@ test("the tiles show their key numbers: counts of live events, a dash before Moo
 });
 
 // @spec DASH-BODY-040, DASH-BODY-007
-test("opening the Body page reads GET /viewers and the brain section for the Long-term and Short-term memory tiles", async () => {
+test("opening the Body page reads GET /viewers and the working-memory section for the Long-term and Short-term memory tiles", async () => {
   const { app } = boot();
   await settle();
   assert.equal(app.fetch.callsTo("GET /viewers").length, 1);
-  assert.ok(app.fetch.calls.some((c) => c.method === "GET" && c.path.startsWith("/config/brain")), "the working-memory setting is read");
+  assert.equal(app.fetch.callsTo("GET /config/brain.working_memory_events").length, 1, "the working-memory setting is read from the section the server declares");
   assert.match(tile("Long-term memory").textContent!, /(^|\D)2(\D|$)/);
   assert.match(tile("Short-term memory").textContent!, /(^|\D)24(\D|$)/);
 });

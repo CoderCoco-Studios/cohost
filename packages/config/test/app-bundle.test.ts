@@ -237,5 +237,27 @@ test("the container build makes the helper an external program and merges the st
 
 // @spec DESK-BLD-025
 test("app:bundle:check checks the AppImage app:bundle writes", () => {
-  assert.deepEqual(task("app:bundle:check").run, ['node scripts/app-bundle-check.mjs "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"']);
+  assert.equal(task("app:bundle:check").run[0], 'node scripts/app-bundle-check.mjs "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"');
+});
+
+// @spec DESK-BLD-031
+test("app:bundle:check then opens the same AppImage's window on a clean ubuntu:24.04 and fails unless it stays open", () => {
+  assert.deepEqual(task("app:bundle:check").run.slice(1), ['scripts/app-window-smoke.sh "build/app/cohost-$(node scripts/app-bundle-stage.mjs --version)-x86_64.AppImage"']);
+  const script = readRepo("scripts/app-window-smoke.sh");
+  assert.match(script, /docker run --rm -i .*-v "\$image:\/cohost\.AppImage:ro" ubuntu:24\.04 sh -s/);
+  assert.match(script, /APPIMAGE_EXTRACT_AND_RUN=1/);
+  assert.match(script, /xvfb-run -a \/cohost\.AppImage/);
+  assert.match(script, /seq 60/, "60 seconds to answer /health");
+  assert.match(script, /^sleep 20$/m, "20 seconds with the window open");
+  assert.ok(script.includes("the window cannot be opened, so the app runs without one"), "the headless warning fails the smoke");
+  assert.ok(script.includes('cat /tmp/err >&2'), "a failure prints the app's standard error");
+});
+
+// @spec DEPLOY-HOST-008, DESK-BLD-031
+test("the What you need page tells the user to install exactly the host libraries the window smoke installs", () => {
+  const libraries = /^HOST_LIBRARIES="([^"]+)"$/m.exec(readRepo("scripts/app-window-smoke.sh"))![1]!;
+  assert.deepEqual(libraries.split(" "), ["libegl1", "libgles2", "libgl1", "libgbm1", "libdrm2", "libx11-6", "libx11-xcb1", "libxcb1", "libwayland-client0", "libfontconfig1", "libfreetype6", "libharfbuzz0b", "libfribidi0", "libexpat1"]);
+  for (const page of ["docs/guide/install/prerequisites.md", "mintlify/guide/install/prerequisites.mdx"]) {
+    assert.ok(readRepo(page).includes(`\`sudo apt install ${libraries}\``), `${page} names the same packages`);
+  }
 });
